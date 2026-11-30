@@ -81,7 +81,7 @@ assert.equal(Number(Number(await distanceSlider.getAttribute('aria-valuenow')).t
 await page.screenshot({ path: '/tmp/sjturunningman-md3-slider.png' });
 assert.equal(await page.locator('.distance-value').innerText(), '4.50 km');
 await expect(page.locator('.preview-card .metric-value').first()).toHaveText('4.50 km');
-assert.equal(await page.locator('.plan-summary-title').innerText(), '3 次 · 合计 13.5 km');
+assert.equal(await page.locator('.plan-summary-title').innerText(), `3 次 · 合计 13.5 km · 4'30"–6'00"`);
 assert.equal(await page.locator('.plan-summary-detail').innerText(), '10月20日截止 · 08:00 AM 前后起跑');
 const metricBaselines = await page.locator('.preview-card .metric').evaluateAll((metrics) =>
   metrics.slice(0, 3).map((metric) => ({
@@ -153,11 +153,14 @@ await expect(page.locator('.route-map .map-line').first()).toHaveAttribute('d', 
 await page.locator('.nav-item').nth(0).click();
 await expect(page.locator('.route-map-live iframe')).toHaveCount(1);
 
-// 开关
-await page.locator('md-switch').click();
+// 开关（已迁至任务日志页学期日历底部）
+await page.locator('.nav-item').nth(2).click();
+await page.locator('.calendar-footer-switch md-switch').click();
 await page.waitForTimeout(500);
 const settingsCall = await lastCall('save_settings');
 assert.equal(settingsCall.args.settings.skipExisting, false);
+await page.locator('.nav-item').nth(0).click();
+await expect(page.locator('.route-map-live iframe')).toHaveCount(1);
 
 // 路线选择
 const select = page.locator('.plan-card .route-select');
