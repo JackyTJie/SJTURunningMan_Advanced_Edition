@@ -20,7 +20,7 @@ object AppConfig {
 
     const val MAX_RUN_TIMES = 30
     const val MAX_DISTANCE_KM = 5.0
-    const val MIN_DISTANCE_KM = 1.0
+    const val MIN_DISTANCE_KM = 1.2
     const val DEFAULT_DISTANCE_KM = 4.0
     const val DEFAULT_RUN_HOUR = 8
     const val DEFAULT_RUN_MINUTE = 0

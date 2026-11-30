@@ -326,8 +326,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun validate(config: RunConfig): String? = when {
         config.days !in 1..AppConfig.MAX_RUN_TIMES -> "跑步次数应在 1-${AppConfig.MAX_RUN_TIMES} 之间"
-        config.distanceKm <= 0.0 || config.distanceKm > AppConfig.MAX_DISTANCE_KM ->
-            "距离应大于 0 且不超过 ${AppConfig.MAX_DISTANCE_KM.toInt()}km"
+        config.distanceKm < AppConfig.MIN_DISTANCE_KM || config.distanceKm > AppConfig.MAX_DISTANCE_KM ->
+            "距离应在 ${AppConfig.MIN_DISTANCE_KM}-${AppConfig.MAX_DISTANCE_KM}km 之间"
         config.hour !in 0..23 || config.minute !in 0..59 || config.second !in 0..59 ->
             "时间范围无效，小时 00-23，分钟和秒 00-59"
         _selectedRoute.value == null -> "未选择任何路线，请先选择路线"

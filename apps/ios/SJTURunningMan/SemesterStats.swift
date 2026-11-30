@@ -203,7 +203,7 @@ func percentFromRatio(_ numerator: Double?, _ denominator: Double?) -> Double? {
 // MARK: - 自动排计划
 
 /// 边界：单次距离取服务器允许的 1–5 km，次数取客户端上限 30。
-let planMinKm = 1.0
+let planMinKm = 1.2
 let planMaxKm = 5.0
 let planMaxRuns = 30
 

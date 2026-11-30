@@ -68,7 +68,7 @@ class DataGeneratorTest {
     @Test
     fun truncateModeReachesTargetDistance() {
         val outcome = run(4_000.0)
-        assertTrue("实际距离应接近 4000m 目标，实际 ${outcome.distanceM}", outcome.distanceM in 3_900.0..4_400.0)
+        assertTrue("实际距离应接近 4000m / 0.9 补偿目标，实际 ${outcome.distanceM}", outcome.distanceM in 4_400.0..4_500.0)
         assertTrue("轨迹点应足够密集，实际 ${outcome.pointCount}", outcome.pointCount > 150)
         assertEquals(outcome.pointCount, outcome.samples.size)
         assertEquals(0, outcome.jumpCount)
@@ -84,7 +84,7 @@ class DataGeneratorTest {
     @Test
     fun tooLongRouteIsTruncatedToTarget() {
         val outcome = run(500.0)
-        assertTrue("削减后应接近 500m + 200m 补偿，实际 ${outcome.distanceM}", outcome.distanceM in 600.0..800.0)
+        assertTrue("削减后应接近 500m / 0.9，实际 ${outcome.distanceM}", outcome.distanceM in 540.0..580.0)
     }
 
     @Test

@@ -254,8 +254,8 @@ final class MainViewModel {
         if !(1...AppConfig.maxRunTimes).contains(config.days) {
             return "跑步次数应在 1-\(AppConfig.maxRunTimes) 之间"
         }
-        if config.distanceKm <= 0 || config.distanceKm > AppConfig.maxDistanceKm {
-            return "距离应大于 0 且不超过 \(Int(AppConfig.maxDistanceKm))km"
+        if config.distanceKm < AppConfig.minDistanceKm || config.distanceKm > AppConfig.maxDistanceKm {
+            return "距离应在 \(AppConfig.minDistanceKm)-\(AppConfig.maxDistanceKm)km 之间"
         }
         if !(0...23).contains(config.hour) || !(0...59).contains(config.minute) || !(0...59).contains(config.second) {
             return "时间范围无效，小时 00-23，分钟和秒 00-59"

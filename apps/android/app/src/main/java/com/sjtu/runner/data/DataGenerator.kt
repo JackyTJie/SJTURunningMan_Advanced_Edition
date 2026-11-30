@@ -36,8 +36,7 @@ object DataGenerator {
     private const val OFFSET_LON = -0.00651271494735 + 0.000094
     private const val OFFSET_LAT = -0.00560888976477 - 0.000700
 
-    /** 与电脑版一致：目标距离额外补偿 200m，避免末段不足。 */
-    private const val DISTANCE_COMPENSATION_M = 200.0
+    private const val VALID_TRACK_RATIO = 0.9
 
     /** 起终点直线距离超过该值时使用往返策略，否则使用环路策略。 */
     private const val ROUND_TRIP_THRESHOLD_M = 15.0
@@ -194,7 +193,7 @@ object DataGenerator {
         log: (LogLevel, String) -> Unit
     ): List<LngLat> {
         val interval = max(0.1, speedMps * max(1, intervalSec))
-        val compensatedTarget = targetDistanceM + DISTANCE_COMPENSATION_M
+        val compensatedTarget = targetDistanceM / VALID_TRACK_RATIO
 
         val detailed = mutableListOf(original.first())
         for (i in 0 until original.size - 1) {
@@ -253,18 +252,16 @@ object DataGenerator {
                             (path[i].second + f * (path[i + 1].second - path[i].second))
                     )
                 }
-                acc = targetDistance
-                break
+                return result
             }
-            if (result.last() != path[i]) result.add(path[i])
+            if (result.last() != path[i + 1]) result.add(path[i + 1])
             acc += seg
         }
         return result
     }
 
-    /** 沿路径累积到 targetDistance，用于余量部分。 */
     private fun partialForward(path: List<LngLat>, targetDistance: Double): List<LngLat> {
-        val partial = mutableListOf<LngLat>()
+        val partial = mutableListOf(path.first())
         var acc = 0.0
         for (i in 0 until path.size - 1) {
             val seg = GpsUtil.haversineDistance(
@@ -279,9 +276,9 @@ object DataGenerator {
                             (path[i].second + f * (path[i + 1].second - path[i].second))
                     )
                 }
-                break
+                return partial
             }
-            if (partial.isEmpty() || partial.last() != path[i]) partial.add(path[i])
+            if (partial.last() != path[i + 1]) partial.add(path[i + 1])
             acc += seg
         }
         return partial
@@ -387,7 +384,8 @@ object DataGenerator {
             } else {
                 max(MIN_SEGMENT_POINTS, Random.nextInt(MIN_SEGMENT_POINTS, max(MIN_SEGMENT_POINTS + 1, remainingPoints / 3 + 1)))
             }
-            val segment = allPoints.subList(idx, min(idx + segmentLength, allPoints.size))
+            val startIdx = idx
+            val segment = allPoints.subList(startIdx, min(startIdx + segmentLength, allPoints.size))
             idx += segment.size
             if (segment.isEmpty()) continue
 
@@ -399,7 +397,12 @@ object DataGenerator {
             }
             val tstate = if (status == "invalid") "2" else "0"
 
-            val segmentDistance = segment.zipWithNext { a, b ->
+            val boundaryDistance = if (startIdx > 0) {
+                val prev = allPoints[startIdx - 1]
+                val curr = segment.first()
+                GpsUtil.haversineDistance(prev.second, prev.first, curr.second, curr.first)
+            } else 0.0
+            val segmentDistance = boundaryDistance + segment.zipWithNext { a, b ->
                 GpsUtil.haversineDistance(a.second, a.first, b.second, b.first)
             }.sum()
 

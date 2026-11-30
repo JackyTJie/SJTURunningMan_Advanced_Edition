@@ -30,8 +30,8 @@ pub enum Event {
     },
 }
 
-/// 跳过已有记录时最多向前翻多少天，避免一路翻到学期之外。
 pub const MAX_LOOKBACK_DAYS: i64 = 120;
+pub const VALID_TRACK_RATIO: f64 = 0.9;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Schedule {
@@ -98,7 +98,7 @@ pub fn generate(
     let speed = 1_000.0 / pace;
     let points = route::resample(
         &route::corrected(points),
-        config.distance_km * 1_000.0,
+        config.distance_km * 1_000.0 / VALID_TRACK_RATIO,
         speed * 3.0,
     )?;
     let mut traveled = 0.0;
@@ -118,6 +118,11 @@ pub fn generate(
         };
         let slice = &timed[offset..offset + length];
         let segment = &points[offset..offset + length];
+        let boundary = if offset > 0 {
+            route::haversine(points[offset - 1], points[offset])
+        } else {
+            0.0
+        };
         let start = slice[0]["locatetime"].as_i64().ok_or("轨迹时间无效")?;
         let end = slice[length - 1]["locatetime"]
             .as_i64()
@@ -130,7 +135,7 @@ pub fn generate(
         } else {
             "stop"
         };
-        tracks.push(json!({"counts":length,"distance":route::distance(segment),"duration":((end-start) as f64/1_000.0).ceil() as i64,
+        tracks.push(json!({"counts":length,"distance":route::distance(segment) + boundary,"duration":((end-start) as f64/1_000.0).ceil() as i64,
             "points":slice,"status":status,"trid":Uuid::new_v4().to_string(),"tstate":if status=="invalid" {"2"} else {"0"},"stime":start/1_000,"etime":end/1_000}));
         offset += length;
     }
@@ -286,15 +291,18 @@ mod tests {
             &json!({"rules":{"id":6,"spmin":180,"spmax":540}}),
         )
         .unwrap();
-        assert!((preview.distance_m - 4_000.0).abs() < 0.1);
-        assert!((900..=1_600).contains(&preview.duration_s));
+        let expected_m = 4_000.0 / VALID_TRACK_RATIO;
+        assert!((preview.distance_m - expected_m).abs() < 0.2);
+        assert!((1_000..=1_800).contains(&preview.duration_s));
         assert_eq!(preview.payload[0]["id"], 9);
         let tracks = preview.payload[0]["tracks"].as_array().unwrap();
         let mut previous = 0;
         let mut count = 0;
+        let mut track_dist_sum = 0.0;
         for track in tracks {
             let ps = track["points"].as_array().unwrap();
             assert_eq!(track["counts"], ps.len());
+            track_dist_sum += track["distance"].as_f64().unwrap();
             for point in ps {
                 let time = point["locatetime"].as_i64().unwrap();
                 assert!(time >= previous);
@@ -303,10 +311,11 @@ mod tests {
             }
         }
         assert_eq!(count, preview.points.len());
+        assert!((track_dist_sum - preview.distance_m).abs() < 0.1);
         assert!(route::jumps(&preview.points) == 0);
     }
     #[test]
-    fn generated_distance_matches_target_without_fixed_allowance() {
+    fn generated_distance_compensates_invalid_track_ratio() {
         let points = route::parse(route::DEFAULT_ROUTE).unwrap();
         for distance in ["1.2", "1.21", "4", "5"] {
             let config = RunConfig::parse("1", distance, "2026-10-15", "08:00:00").unwrap();
@@ -318,8 +327,9 @@ mod tests {
                 &json!({"rules":{"id":6,"spmin":180,"spmax":540}}),
             )
             .unwrap();
+            let expected = config.distance_km * 1_000.0 / VALID_TRACK_RATIO;
             assert!(
-                (preview.distance_m - config.distance_km * 1_000.0).abs() < 0.1,
+                (preview.distance_m - expected).abs() < 0.2,
                 "target {distance} km, generated {} m",
                 preview.distance_m
             );

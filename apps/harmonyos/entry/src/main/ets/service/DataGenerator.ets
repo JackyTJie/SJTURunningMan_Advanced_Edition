@@ -20,8 +20,7 @@ export class DataGenerator {
   private static readonly OFFSET_LON: number = -0.00651271494735 + 0.000094;
   private static readonly OFFSET_LAT: number = -0.00560888976477 - 0.000700;
 
-  /** 距离补偿（米）：内部按“目标距离 + 200m”组织路径 */
-  private static readonly DISTANCE_COMPENSATION_M: number = 200.0;
+  private static readonly VALID_TRACK_RATIO: number = 0.9;
   /** 起终点距离阈值（米）：超过则采用往返策略，否则采用环路策略 */
   private static readonly ROUND_TRIP_THRESHOLD_M: number = 15.0;
   /** 跳段阈值（米）：相邻轨迹点距离超过该值视为一处跳段（仅用于预览高亮与统计） */
@@ -253,7 +252,7 @@ export class DataGenerator {
     log: (level: LogLevel, msg: string) => void
   ): GpsPoint[] {
     const interval = Math.max(0.1, speedMps * Math.max(1, intervalSec));
-    const compensatedTarget = targetDistanceM + DataGenerator.DISTANCE_COMPENSATION_M;
+    const compensatedTarget = targetDistanceM / DataGenerator.VALID_TRACK_RATIO;
 
     // 1. 按步长在相邻原始点之间插值加密
     const detailed: GpsPoint[] = [original[0]];
@@ -343,21 +342,19 @@ export class DataGenerator {
             path[i].lon + f * (path[i + 1].lon - path[i].lon),
             path[i].lat + f * (path[i + 1].lat - path[i].lat)));
         }
-        acc = targetDistance;
-        break;
+        return result;
       }
       const last = result[result.length - 1];
-      if (last.lon !== path[i].lon || last.lat !== path[i].lat) {
-        result.push(path[i]);
+      if (last.lon !== path[i + 1].lon || last.lat !== path[i + 1].lat) {
+        result.push(path[i + 1]);
       }
       acc += seg;
     }
     return result;
   }
 
-  /** 从路径头部前进到目标距离（用于往返/环路的余量段） */
   private static partialForward(path: GpsPoint[], targetDistance: number): GpsPoint[] {
-    const partial: GpsPoint[] = [];
+    const partial: GpsPoint[] = [path[0]];
     let acc = 0.0;
     for (let i = 0; i < path.length - 1; i++) {
       const seg = GpsUtil.haversineDistance(path[i].lat, path[i].lon, path[i + 1].lat, path[i + 1].lon);
@@ -369,11 +366,11 @@ export class DataGenerator {
             path[i].lon + f * (path[i + 1].lon - path[i].lon),
             path[i].lat + f * (path[i + 1].lat - path[i].lat)));
         }
-        break;
+        return partial;
       }
-      if (partial.length === 0 || partial[partial.length - 1].lon !== path[i].lon
-        || partial[partial.length - 1].lat !== path[i].lat) {
-        partial.push(path[i]);
+      const last = partial[partial.length - 1];
+      if (last.lon !== path[i + 1].lon || last.lat !== path[i + 1].lat) {
+        partial.push(path[i + 1]);
       }
       acc += seg;
     }
@@ -528,8 +525,9 @@ export class DataGenerator {
           + Math.trunc(Math.random() * (upper - DataGenerator.MIN_SEGMENT_POINTS));
         segmentLength = Math.max(DataGenerator.MIN_SEGMENT_POINTS, r);
       }
-      const end = Math.min(idx + segmentLength, allPoints.length);
-      const segmentPoints: TrackPoint[] = allPoints.slice(idx, end);
+      const startIdx = idx;
+      const end = Math.min(startIdx + segmentLength, allPoints.length);
+      const segmentPoints: TrackPoint[] = allPoints.slice(startIdx, end);
       idx += segmentPoints.length;
 
       let status: string;
@@ -544,6 +542,13 @@ export class DataGenerator {
       const tstate = status === 'invalid' ? '2' : '0';
 
       let segmentDistance = 0.0;
+      if (startIdx > 0) {
+        const prev = allPoints[startIdx - 1];
+        const curr = segmentPoints[0];
+        segmentDistance += GpsUtil.haversineDistance(
+          prev.latLng.latitude, prev.latLng.longitude,
+          curr.latLng.latitude, curr.latLng.longitude);
+      }
       for (let i = 0; i < segmentPoints.length - 1; i++) {
         segmentDistance += GpsUtil.haversineDistance(
           segmentPoints[i].latLng.latitude, segmentPoints[i].latLng.longitude,

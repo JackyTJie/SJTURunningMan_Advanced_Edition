@@ -30,7 +30,7 @@ export class AppConfig {
   static readonly MAX_RUN_TIMES: number = 30;
   /** 目标距离上下限（km） */
   static readonly MAX_DISTANCE_KM: number = 5.0;
-  static readonly MIN_DISTANCE_KM: number = 1.0;
+  static readonly MIN_DISTANCE_KM: number = 1.2;
   static readonly DEFAULT_DISTANCE_KM: number = 4.0;
   /** 默认开始时间 */
   static readonly DEFAULT_RUN_HOUR: number = 8;

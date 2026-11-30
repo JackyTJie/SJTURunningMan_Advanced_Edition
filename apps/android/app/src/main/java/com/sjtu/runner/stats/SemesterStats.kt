@@ -147,7 +147,7 @@ fun percentFromRatio(numerator: Double?, denominator: Double?): Double? {
 }
 
 /** 自动排计划的边界：单次距离取服务器允许的 1–5 km，次数取客户端上限 30。 */
-const val PLAN_MIN_KM = 1.0
+const val PLAN_MIN_KM = 1.2
 const val PLAN_MAX_KM = 5.0
 const val PLAN_MAX_RUNS = 30
 

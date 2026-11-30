@@ -21,8 +21,7 @@ enum DataGenerator {
     static let offsetLon = -0.00651271494735 + 0.000094
     static let offsetLat = -0.00560888976477 - 0.000700
 
-    /// 与电脑版一致：目标距离额外补偿 200m，避免末段不足。
-    private static let distanceCompensationM = 200.0
+    private static let validTrackRatio = 0.9
 
     /// 起终点直线距离超过该值时使用往返策略，否则使用环路策略。
     private static let roundTripThresholdM = 15.0
@@ -183,7 +182,7 @@ enum DataGenerator {
         log: (LogLevel, String) -> Void
     ) -> [Coord] {
         let interval = max(0.1, speedMps * Double(max(1, intervalSec)))
-        let compensatedTarget = targetDistanceM + distanceCompensationM
+        let compensatedTarget = targetDistanceM / validTrackRatio
 
         var detailed: [Coord] = [original.first!]
         for i in 0..<(original.count - 1) {
@@ -222,7 +221,6 @@ enum DataGenerator {
         }
     }
 
-    /// 沿路径累积到 targetDistance 后截断，末段按比例插值。
     private static func truncateTo(_ path: [Coord], targetDistance: Double) -> [Coord] {
         var result: [Coord] = [path.first!]
         var acc = 0.0
@@ -240,18 +238,16 @@ enum DataGenerator {
                         lat: path[i].lat + f * (path[i + 1].lat - path[i].lat)
                     ))
                 }
-                acc = targetDistance
-                break
+                return result
             }
-            if result.last! != path[i] { result.append(path[i]) }
+            if result.last! != path[i + 1] { result.append(path[i + 1]) }
             acc += seg
         }
         return result
     }
 
-    /// 沿路径累积到 targetDistance，用于余量部分。
     private static func partialForward(_ path: [Coord], targetDistance: Double) -> [Coord] {
-        var partial: [Coord] = []
+        var partial: [Coord] = [path.first!]
         var acc = 0.0
         for i in 0..<(path.count - 1) {
             let seg = GpsUtil.haversineDistance(
@@ -267,9 +263,9 @@ enum DataGenerator {
                         lat: path[i].lat + f * (path[i + 1].lat - path[i].lat)
                     ))
                 }
-                break
+                return partial
             }
-            if partial.isEmpty || partial.last! != path[i] { partial.append(path[i]) }
+            if partial.last! != path[i + 1] { partial.append(path[i + 1]) }
             acc += seg
         }
         return partial
@@ -375,7 +371,8 @@ enum DataGenerator {
                 let upper = max(minSegmentPoints + 1, remainingPoints / 3 + 1)
                 segmentLength = max(minSegmentPoints, Int.random(in: minSegmentPoints..<upper))
             }
-            let segment = Array(allPoints[idx..<min(idx + segmentLength, allPoints.count)])
+            let startIdx = idx
+            let segment = Array(allPoints[startIdx..<min(startIdx + segmentLength, allPoints.count)])
             idx += segment.count
             if segment.isEmpty { continue }
 
@@ -391,6 +388,14 @@ enum DataGenerator {
             let tstate = status == "invalid" ? "2" : "0"
 
             var segmentDistance = 0.0
+            if startIdx > 0 {
+                let prev = allPoints[startIdx - 1]
+                let curr = segment[0]
+                segmentDistance += GpsUtil.haversineDistance(
+                    lat1: prev.lat, lon1: prev.lon,
+                    lat2: curr.lat, lon2: curr.lon
+                )
+            }
             if segment.count >= 2 {
                 for i in 0..<(segment.count - 1) {
                     segmentDistance += GpsUtil.haversineDistance(

@@ -511,8 +511,8 @@ export class MainViewModel {
     if (config.days < 1 || config.days > AppConfig.MAX_RUN_TIMES) {
       return `跑步次数应在 1-${AppConfig.MAX_RUN_TIMES} 之间`;
     }
-    if (config.distanceKm <= 0 || config.distanceKm > AppConfig.MAX_DISTANCE_KM) {
-      return `距离应大于 0 且不超过 ${Math.trunc(AppConfig.MAX_DISTANCE_KM)}km`;
+    if (config.distanceKm < AppConfig.MIN_DISTANCE_KM || config.distanceKm > AppConfig.MAX_DISTANCE_KM) {
+      return `距离应在 ${AppConfig.MIN_DISTANCE_KM}-${AppConfig.MAX_DISTANCE_KM}km 之间`;
     }
     if (config.hour < 0 || config.hour > 23 || config.minute < 0 || config.minute > 59
       || config.second < 0 || config.second > 59) {

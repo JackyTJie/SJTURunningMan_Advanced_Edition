@@ -217,7 +217,7 @@ export function percentFromRatio(numerator: number | undefined, denominator: num
 }
 
 /** 自动排计划的边界：单次距离取服务器允许的 1–5 km，次数取客户端上限 30 */
-export const PLAN_MIN_KM: number = 1.0;
+export const PLAN_MIN_KM: number = 1.2;
 export const PLAN_MAX_KM: number = 5.0;
 export const PLAN_MAX_RUNS: number = 30;
 
