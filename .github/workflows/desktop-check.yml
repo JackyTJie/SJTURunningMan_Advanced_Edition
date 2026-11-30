@@ -1,22 +1,60 @@
-name: Native desktop checks
+name: Desktop Checks
+
 on:
   workflow_dispatch:
   push:
-    # tag push 会把整棵树算作变更，paths 过滤拦不住它；发版 tag 与归档 tag
-    # 都由 release.yml 负责，这里不重复跑一遍桌面检查。
-    tags-ignore: '*'
-    paths: ['.cargo/**', 'desktop/**', 'Cargo.toml', 'Cargo.lock', 'assets/**', 'route_planner.html', 'build_windows.ps1', 'scripts/package_desktop.py', 'scripts/test_*.py', '.github/workflows/desktop-check.yml', '.github/workflows/release.yml']
+    branches: [main, dev]
   pull_request:
-    paths: ['.cargo/**', 'desktop/**', 'Cargo.toml', 'Cargo.lock', 'assets/**', 'route_planner.html', 'build_windows.ps1', 'scripts/package_desktop.py', 'scripts/test_*.py', '.github/workflows/desktop-check.yml', '.github/workflows/release.yml']
+    branches: [main, dev]
+
 concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
+  changes:
+    name: Detect desktop changes
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        with:
+          filters: |
+            desktop:
+              - '.cargo/**'
+              - 'desktop/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'assets/**'
+              - 'route_planner.html'
+              - 'build_windows.ps1'
+              - 'scripts/package_desktop.py'
+              - 'scripts/test_*.py'
+              - '.github/workflows/desktop-check.yml'
+              - '.github/workflows/release.yml'
+      - id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MATCHED: ${{ steps.filter.outputs.desktop }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$BASE_REF" = "main" ] || [ "$MATCHED" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
-    # PR / push 只做前端构建、静态检查和单元测试。安装包构建与三平台打包
-    # 统一放在 release.yml，由 tag 或手动发布触发，避免每次提交等十几分钟。
+    name: Desktop build and tests
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,6 +89,8 @@ jobs:
 
   browser-checks:
     name: Desktop browser interactions
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -99,3 +139,25 @@ jobs:
             ${{ runner.temp }}/desktop-preview.log
             /tmp/sjturunningman-*.png
           if-no-files-found: ignore
+
+  desktop-gate:
+    name: Desktop Gate
+    needs: [changes, checks, browser-checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify desktop checks
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CHECKS: ${{ needs.checks.result }}
+          BROWSER: ${{ needs.browser-checks.result }}
+        run: |
+          if [ "$CHANGES" != "success" ]; then
+            exit 1
+          fi
+          if [ "$CHECKS" != "success" ] && [ "$CHECKS" != "skipped" ]; then
+            exit 1
+          fi
+          if [ "$BROWSER" != "success" ] && [ "$BROWSER" != "skipped" ]; then
+            exit 1
+          fi

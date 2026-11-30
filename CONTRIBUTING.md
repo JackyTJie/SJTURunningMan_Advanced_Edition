@@ -40,18 +40,30 @@ DevEco Studio，签名与 HAP 构建见 [docs/build.md](docs/build.md#鸿蒙)。
 
 ## 分支与提交
 
-- 从 `master` 切分支：`feat/<主题>`、`fix/<主题>`、`docs/<主题>`；
+仓库采用 **`dev` 集成测试 + `main` 稳定发布** 的双主干流程，`main` 为默认展示分支：
+
+```text
+feat/* / fix/* / docs/* / chore/*  ──(Squash Merge)──▶  dev（集成测试）
+                                                          │
+                                                   (Merge Commit)
+                                                          ▼
+                                                        main（稳定发布）
+```
+
+- **常规开发**：从 `dev` 切分支（`feat/<主题>`、`fix/<主题>`、`docs/<主题>`、`refactor/<主题>`、`chore/<主题>`、`ci/<主题>`、`test/<主题>`），完成后提 PR 到 `dev`（使用 **Squash and merge** 合入）；
+- **集成发布**：当 `dev` 通过全量 CI 检测后，由维护者提 `dev -> main` PR（使用 **Create a merge commit** 合入，保持发布节点清晰且避免分叉）；
+- **紧急热修**：仅严重线上问题可从 `main` 切 `hotfix/<主题>` 提 PR 到 `main`，合入后同步回 `dev`；
 - 一个 PR 只做一件事，避免把格式化、重构和功能混在一起；
-- 提交信息用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/) 前缀：
+- PR 标题与提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：
 
   ```
   feat(android): 增加自定义路线点顺序校验
   fix(desktop): 修复 macOS 下 Routes 目录路径拼接错误
-  docs: 拆分 README 为分平台文档
+  docs: 更新分支规范与 CI 门禁说明
   ```
 
-- 提交信息说清**做了什么**；**为什么**不显然时补一段正文。
-- **归档分支 `archive/python-qtui-legacy` 只读**：最后一版 Python + Qt 客户端的快照（tag `python-qtui-final`），只用来比对旧版行为。不要从它往 `master` 恢复代码，也不要在那条分支上提改动。
+- **自动化门禁**：所有 PR 须通过 `PR Policy Gate`（校验分支流向、PR 标题格式、无 >5 MB 大文件与敏感文件）、`Desktop Gate` 与 `Android Gate`；合入 `dev` 后与提向 `main` 的 PR 会自动跑全量集成检测；
+- **归档分支 `archive/python-qtui-legacy` 只读**：最后一版 Python + Qt 客户端的快照（tag `python-qtui-final`），只用来比对旧版行为。不要从它往 `main` 或 `dev` 恢复代码，也不要在那条分支上提改动。
 
 ## 提交前自检
 
@@ -79,7 +91,7 @@ DevEco Studio，签名与 HAP 构建见 [docs/build.md](docs/build.md#鸿蒙)。
 | iOS | `apps/ios/SJTURunningMan.xcodeproj/project.pbxproj` | `MARKETING_VERSION` |
 | 鸿蒙 | `apps/harmonyos/AppScope/app.json5` | `versionName` / `versionCode` |
 
-发版由维护者打 `v*` tag 触发 `release.yml`；tag 必须与 `desktop/src-tauri/Cargo.toml` 的 `version` 一致，工作流会断言，不一致直接失败。**不要**在功能 PR 里顺手改版本号。
+发版由维护者打 `v*` tag 触发 `release.yml`：正式版 tag 必须位于 `main` 分支历史中，预发布 tag（如 `v4.6.0-beta.1`）可从 `dev` 打出并自动标记为 Pre-release。tag 必须与 `desktop/src-tauri/Cargo.toml` 的 `version` 一致，工作流会断言。**不要**在功能 PR 里顺手改版本号。
 
 ## 不要提交的东西
 
@@ -100,10 +112,10 @@ git clean -Xdf     # 执行
 
 ## 提交 PR
 
-1. Fork 并推分支；
-2. 按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 填写：改了什么、为什么、怎么验证的、影响哪个平台；
-3. 如果修的是 issue，在描述里写 `Closes #123`；
-4. 等待 review。界面改动请附上截图或录屏。
+1. 基于 `dev` 切分支并推送（外部贡献者请先 Fork）；
+2. 创建 PR 时将目标分支选为 **`dev`**（直接提向 `main` 的常规 PR 会被 `PR Policy` 拦截）；
+3. 按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 填写改动说明、影响平台与验证结果，PR 标题遵循 Conventional Commits；
+4. 关联 issue 时在描述里写 `Closes #123`，等待 CI 门禁与 review；界面改动请附上截图或录屏。
 
 ## 安全问题
 

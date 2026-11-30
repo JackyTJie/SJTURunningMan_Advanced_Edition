@@ -1,18 +1,11 @@
-name: 安卓构建与测试
-
-# 只在 apps/android/ 下的文件变动时运行。
-# 电脑版、文档、iOS、鸿蒙的改动不会触发这个工作流 —— 见同目录 desktop-check.yml。
+name: Android Checks
 
 on:
-  pull_request:
-    paths:
-      - 'apps/android/**'
-      - '.github/workflows/ci-android.yml'
+  workflow_dispatch:
   push:
-    branches: [master]
-    paths:
-      - 'apps/android/**'
-      - '.github/workflows/ci-android.yml'
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
 
 concurrency:
   group: ci-android-${{ github.ref }}
@@ -22,39 +15,78 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect Android changes
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        with:
+          filters: |
+            android:
+              - 'apps/android/**'
+              - '.github/workflows/ci-android.yml'
+      - id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          MATCHED: ${{ steps.filter.outputs.android }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$BASE_REF" = "main" ] || [ "$MATCHED" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   android:
-    name: 安卓构建与测试
+    name: Android build and unit tests
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/android
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: 安装 Android SDK 组件
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK components
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-34" "build-tools;34.0.0" > /dev/null
-
-      - name: 构建
-        # - 单元测试
-        # - assembleDebugAndroidTest：它才会拉取并编译 androidTest 依赖
-        #   （androidx.test.ext:junit、espresso-core 等）。只跑 testDebugUnitTest
-        #   的话，androidTest 依赖出问题在 CI 上完全看不出来 —— 实际上就有一组
-        #   版本升级能通过单元测试、却在编译 androidTest 时才报依赖冲突。
+      - name: Run unit tests and compile androidTest
         run: |
           ./gradlew --no-daemon testDebugUnitTest assembleDebugAndroidTest \
             -Dorg.gradle.java.home="$JAVA_HOME"
-
-      - name: 上传测试报告
+      - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: android-test-report
           path: apps/android/app/build/reports/tests/
           if-no-files-found: ignore
+
+  android-gate:
+    name: Android Gate
+    needs: [changes, android]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Android checks
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          ANDROID: ${{ needs.android.result }}
+        run: |
+          if [ "$CHANGES" != "success" ]; then
+            exit 1
+          fi
+          if [ "$ANDROID" != "success" ] && [ "$ANDROID" != "skipped" ]; then
+            exit 1
+          fi

@@ -48,7 +48,7 @@ SJTURunningMan_Advanced_Edition/
 │   ├── ios/                iOS 工程（Swift / SwiftUI）
 │   └── harmonyos/          鸿蒙工程（ArkTS / stage 模型）
 ├── docs/                   本文档目录
-└── .github/workflows/      发布流水线 release.yml
+└── .github/workflows/      PR 门禁、桌面/安卓 CI 与发布流水线
 ```
 
 ## 阅读顺序建议

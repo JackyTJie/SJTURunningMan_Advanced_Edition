@@ -78,15 +78,16 @@ python3 scripts/package_desktop.py linux --binary target/release/sjturunningman 
 
 `APP_VERSION` 可覆盖显示版本，否则 `desktop/src-tauri/build.rs` 取 `desktop/src-tauri/Cargo.toml` 的 `package.version`；发 tag 时 `release.yml` 会断言两者一致。Python 仅运行构建机的打包脚本，不随应用分发。Release 把前端资源与字体子集嵌入二进制，不打包 Chromium / Qt / Python；Linux 运行时应使用系统 WebKitGTK。旧 Python 模块、`requirements.txt` 与 PyInstaller 配置已全部移除，仓库里只剩 `scripts/` 下的打包脚本用到 Python。
 
-### 桌面检查与发布构建
+### CI 检查与发布构建
 
-`Native desktop checks`（`.github/workflows/desktop-check.yml`）在桌面代码 push / PR 时运行，也支持 Actions 页的 **Run workflow**。它在 Ubuntu 上先安装前端依赖并执行 `tsc --noEmit` + Vite 构建，再跑 `cargo fmt`、`cargo clippy`、`cargo test` 和打包布局测试，不构建任何安装包，通常几分钟内结束。
+- `PR Policy`（`.github/workflows/pr-policy.yml`）在所有提向 `dev` / `main` 的 PR 上校验分支流向（常规 PR 必须提向 `dev`，`main` 仅接受 `dev` / `hotfix/*` / `release/*`）、Conventional Commits PR 标题以及单文件 ≤ 5 MB 与禁提文件，汇总为 `PR Policy Gate`。
+- `Desktop Checks`（`.github/workflows/desktop-check.yml`）与 `Android Checks`（`.github/workflows/ci-android.yml`）监听 `main` 与 `dev` 的 `push` / `pull_request` 及手动触发：提向 `dev` 的 PR 按路径过滤运行；`push` 到 `dev` / `main` 以及 `dev -> main` 的集成 PR 强制跑全量检查，并分别输出稳定的 `Desktop Gate` 与 `Android Gate` 状态。
 
 Windows exe、macOS universal2 DMG、Linux amd64 / arm64 deb 的构建、打包验证与上传由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 在推送 tag 或手动发布时完成。macOS 为 ad-hoc 签名，不包含 Apple Developer ID 或公证。真实 WebView 的 `--ui-smoke-test` 需要图形会话，默认在本地执行，不放进发布流水线。
 
 ### 自动发布流水线
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) 在推送 tag（`4.5.0` 与 `v4.5.0` 两种写法都认）或手动 `workflow_dispatch` 时触发，并行构建五类产物 + 一份校验文件，合成草稿 Release：
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) 在推送 tag（`4.5.0` 与 `v4.5.0` 两种写法都认）或手动 `workflow_dispatch` 时触发，并行构建五类产物 + 一份校验文件，合成草稿 Release。正式版 tag 必须位于 `main` 分支历史中；带 `-alpha` / `-beta` / `-rc` 等预发布后缀的 tag 可从 `dev` 打出，工作流会自动将 Release 标记为 Pre-release：
 
 | 产物 | 运行环境 |
 | --- | --- |
