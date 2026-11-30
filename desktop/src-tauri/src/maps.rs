@@ -138,7 +138,7 @@ fn serve(
     }
 }
 
-/// 预览页只加载 Leaflet 与 OpenStreetMap 瓦片，因此不需要百度域名或 'unsafe-eval'。
+/// 预览页只加载 Leaflet 与 OpenStreetMap 瓦片，不发起额外网络请求。
 const OSM_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
 script-src 'unsafe-inline' https://unpkg.com; \
 style-src 'unsafe-inline' https://unpkg.com; \
@@ -146,23 +146,14 @@ img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org; \
 font-src https://unpkg.com; \
 base-uri 'none'; form-action 'none'";
 
-/// 规划器仍默认百度、可切 OpenStreetMap。百度 BMap 会继续加载 bdimg / bdstatic
-/// 下的脚本、样式、图片和瓦片，并在初始化时使用 eval，因此需要额外放行
-/// 'unsafe-eval' 与百度域名；表单提交和跨站读取仍保持关闭。
+/// 规划器仅使用 OpenStreetMap + Leaflet，并放行 Overpass API 公共镜像用于拉取
+/// OSM 操场跑道与道路几何数据以进行选点吸附拟合与补点。
 const PLANNER_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
-script-src 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://api.map.baidu.com https://*.baidu.com \
-https://*.bdimg.com https://*.bdstatic.com http://api.map.baidu.com http://*.baidu.com \
-http://*.bdimg.com http://*.bdstatic.com; \
-style-src 'unsafe-inline' https://unpkg.com https://api.map.baidu.com https://*.baidu.com \
-https://*.bdimg.com https://*.bdstatic.com; \
-img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org https://api.map.baidu.com \
-https://*.baidu.com https://*.bdimg.com https://*.bdstatic.com http://*.baidu.com \
-http://*.bdimg.com http://*.bdstatic.com; \
-font-src https://unpkg.com https://api.map.baidu.com https://*.baidu.com https://*.bdimg.com \
-https://*.bdstatic.com; \
-connect-src https://api.map.baidu.com https://*.baidu.com https://*.bdimg.com \
-https://*.bdstatic.com http://api.map.baidu.com http://*.baidu.com http://*.bdimg.com \
-http://*.bdstatic.com; \
+script-src 'unsafe-inline' https://unpkg.com; \
+style-src 'unsafe-inline' https://unpkg.com; \
+img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org; \
+font-src https://unpkg.com; \
+connect-src https://overpass-api.de https://overpass.kumi.systems https://lz4.overpass-api.de; \
 base-uri 'none'; form-action 'none'";
 
 /// 预览页要嵌进应用 WebView。Windows 上是 http(s)://tauri.localhost，其余平台
@@ -227,12 +218,11 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200"));
         assert!(response.contains("Referrer-Policy: strict-origin-when-cross-origin\r\n"));
         assert!(response.contains("Content-Security-Policy: default-src 'none';"));
-        assert!(response.contains("script-src 'unsafe-inline' 'unsafe-eval'"));
-        assert!(response.contains("https://api.map.baidu.com"));
-        assert!(response.contains("https://*.bdimg.com"));
-        assert!(response.contains("https://*.bdstatic.com"));
-        assert!(response.contains("connect-src https://api.map.baidu.com"));
-        assert!(!response.contains("connect-src 'none'"));
+        assert!(response.contains("script-src 'unsafe-inline' https://unpkg.com"));
+        assert!(response.contains("connect-src https://overpass-api.de"));
+        assert!(!response.contains("api.map.baidu.com"));
+        assert!(!response.contains("bdimg.com"));
+        assert!(!response.contains("'unsafe-eval'"));
         assert!(response.contains("base-uri 'none'"));
         assert!(response.contains("form-action 'none'"));
         assert!(response.contains("frame-ancestors 'none'"));

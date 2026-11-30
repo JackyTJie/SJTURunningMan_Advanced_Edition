@@ -227,7 +227,6 @@ pub fn resample(points: &[Point], target_m: f64, step_m: f64) -> Result<Vec<Poin
     Ok(result)
 }
 
-pub const BAIDU_MAP_AK: &str = "edf4f74200f4c196a9a57c7c472809d9";
 const PREVIEW_TEMPLATE: &str = include_str!("route_preview.html");
 
 pub fn preview_html(points: &[Point], title: &str) -> String {
@@ -318,19 +317,16 @@ mod tests {
     }
 
     #[test]
-    fn planner_exposes_baidu_and_osm_without_static_leaflet() {
+    fn planner_uses_osm_only_with_road_fitting() {
         let html = include_str!("../../../route_planner.html");
-        assert!(html.contains("id=\"provider\""));
-        assert!(html.contains("value=\"osm\" selected"));
-        assert!(html.contains("value=\"baidu\""));
-        assert!(html.contains("BMap.Map"));
+        assert!(!html.contains("api.map.baidu.com"));
+        assert!(!html.contains("BMap"));
+        assert!(!html.contains("value=\"baidu\""));
         assert!(html.contains("wgs84ToBd09"));
         assert!(html.contains("bd09ToWgs84"));
-        assert!(html.contains(&format!("api?v=3.0&ak={BAIDU_MAP_AK}")));
-        assert!(html.contains("referrerpolicy=\"no-referrer\""));
         assert!(html.contains("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
-        assert!(!html.contains("<script src=\"https://unpkg.com/leaflet"));
-        assert!(!html.contains("<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet"));
+        assert!(html.contains("overpass-api.de"));
+        assert!(html.contains("fitRouteWithOsm"));
     }
 
     #[test]
