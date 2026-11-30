@@ -88,6 +88,8 @@ import com.sjtu.runner.ui.components.DistanceSlider
 import com.sjtu.runner.ui.components.MenuDropdown
 import com.sjtu.runner.ui.components.MenuOption
 import com.sjtu.runner.ui.components.NumberField
+import com.sjtu.runner.ui.components.PaceRangeSlider
+import com.sjtu.runner.ui.components.formatPaceSec
 import com.sjtu.runner.ui.components.RouteConflictDialog
 import com.sjtu.runner.ui.components.RoutePreviewCanvas
 import com.sjtu.runner.ui.components.SectionCard
@@ -138,6 +140,7 @@ fun MainScreen(
     val semester by viewModel.semester.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val skipExisting by viewModel.skipExisting.collectAsStateWithLifecycle()
+    val paceRange by viewModel.paceRange.collectAsStateWithLifecycle()
     val autoPlanApplied by viewModel.autoPlanApplied.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
@@ -170,7 +173,9 @@ fun MainScreen(
         hour = hour,
         minute = minute,
         second = second,
-        startDate = runCatching { LocalDate.parse(dateText) }.getOrElse { LocalDate.now().minusDays(1) }
+        startDate = runCatching { LocalDate.parse(dateText) }.getOrElse { LocalDate.now().minusDays(1) },
+        paceMinSec = paceRange.first,
+        paceMaxSec = paceRange.second
     )
     LaunchedEffect(config) { viewModel.updateConfig(config) }
 
@@ -311,7 +316,7 @@ fun MainScreen(
                                 stats = listOf(
                                     "次数" to days.toString(),
                                     "距离" to "%.1f km".format(distanceKm),
-                                    "时间" to "%02d:%02d:%02d".format(hour, minute, second)
+                                    "配速" to "${formatPaceSec(paceRange.first)}–${formatPaceSec(paceRange.second)}"
                                 )
                             )
                             SemesterCard(
@@ -330,9 +335,10 @@ fun MainScreen(
                                 minute = minute,
                                 second = second,
                                 distanceKm = distanceKm,
+                                paceMinSec = paceRange.first,
+                                paceMaxSec = paceRange.second,
                                 dateText = dateText,
                                 running = running,
-                                skipExisting = skipExisting,
                                 onDaysChange = { days = it },
                                 onShowCustomDays = {
                                     showCustomDays = true
@@ -351,7 +357,7 @@ fun MainScreen(
                                 },
                                 onPickDate = { showDatePicker = true },
                                 onDistanceChange = { distanceKm = it },
-                                onSkipExistingChange = { viewModel.setSkipExisting(it) }
+                                onPaceRangeChange = { lo, hi -> viewModel.setPaceRange(lo, hi) }
                             )
                             DisclaimerNotice()
                         }
@@ -375,6 +381,11 @@ fun MainScreen(
                             SemesterCalendar(
                                 loggedIn = loggedIn,
                                 weeks = semester.weeks
+                            )
+                            SkipExistingRow(
+                                checked = skipExisting,
+                                enabled = !running,
+                                onCheckedChange = { viewModel.setSkipExisting(it) }
                             )
                             LogCard(
                                 logs = logs,
@@ -601,7 +612,7 @@ private fun RouteCard(
     }
 }
 
-/** 任务设置卡片：次数、时间、结束日期、跳过已有记录、目标距离。 */
+/** 任务设置卡片：次数、时间、结束日期、目标距离、动态配速。 */
 @Composable
 private fun TaskSettingsCard(
     days: Int,
@@ -611,9 +622,10 @@ private fun TaskSettingsCard(
     minute: Int,
     second: Int,
     distanceKm: Double,
+    paceMinSec: Int,
+    paceMaxSec: Int,
     dateText: String,
     running: Boolean,
-    skipExisting: Boolean,
     onDaysChange: (Int) -> Unit,
     onShowCustomDays: () -> Unit,
     onCustomDaysTextChange: (String) -> Unit,
@@ -621,9 +633,8 @@ private fun TaskSettingsCard(
     onTimeChange: (Int, Int, Int) -> Unit,
     onPickDate: () -> Unit,
     onDistanceChange: (Double) -> Unit,
-    onSkipExistingChange: (Boolean) -> Unit
+    onPaceRangeChange: (Int, Int) -> Unit
 ) {
-    val appColors = LocalAppColors.current
     SectionCard(title = "任务设置", icon = Icons.Outlined.Schedule) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("跑步次数", style = MaterialTheme.typography.titleSmall)
@@ -695,15 +706,9 @@ private fun TaskSettingsCard(
             )
         }
 
-        SkipExistingRow(
-            checked = skipExisting,
-            enabled = !running,
-            onCheckedChange = onSkipExistingChange
-        )
-
         SectionDivider()
 
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Outlined.Straighten,
@@ -720,6 +725,14 @@ private fun TaskSettingsCard(
                 valueRange = AppConfig.MIN_DISTANCE_KM.toFloat()..AppConfig.MAX_DISTANCE_KM.toFloat()
             )
         }
+
+        PaceRangeSlider(
+            paceMinSec = paceMinSec,
+            paceMaxSec = paceMaxSec,
+            distanceKm = distanceKm,
+            enabled = !running,
+            onPaceRangeChange = onPaceRangeChange
+        )
     }
 }
 

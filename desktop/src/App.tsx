@@ -1,4 +1,5 @@
 import { routeDisplayName } from './lib/routeName';
+import { DEFAULT_PACE_MAX_SEC, DEFAULT_PACE_MIN_SEC, formatPace } from './lib/pace';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
@@ -100,6 +101,8 @@ export function App() {
   const [time, setTime] = useState('08:00:00');
   const [skipExisting, setSkipExisting] = useState(true);
   const [smartFit, setSmartFit] = useState(false);
+  const [paceMinS, setPaceMinS] = useState(DEFAULT_PACE_MIN_SEC);
+  const [paceMaxS, setPaceMaxS] = useState(DEFAULT_PACE_MAX_SEC);
   const [routes, setRoutes] = useState<RouteView[]>([]);
   const [routeName, setRouteName] = useState('default');
   const [route, setRoute] = useState<RouteDetail | null>(null);
@@ -130,8 +133,8 @@ export function App() {
   const autoPreviewTimer = useRef<number | null>(null);
   const distanceTouched = useRef(false);
   const lastDistance = useRef(distance);
-  const planRef = useRef({ runs, distance, date, time, route: routeName, skipExisting, smartFit });
-  planRef.current = { runs, distance, date, time, route: routeName, skipExisting, smartFit };
+  const planRef = useRef({ runs, distance, date, time, route: routeName, skipExisting, smartFit, paceMinS, paceMaxS });
+  planRef.current = { runs, distance, date, time, route: routeName, skipExisting, smartFit, paceMinS, paceMaxS };
   const routeRef = useRef(route);
   routeRef.current = route;
   const loginRef = useRef(login);
@@ -231,6 +234,8 @@ export function App() {
         setTime(data.settings.time);
         setSkipExisting(data.settings.skipExisting);
         setSmartFit(data.settings.smartFit ?? false);
+        setPaceMinS(data.settings.paceMinS ?? DEFAULT_PACE_MIN_SEC);
+        setPaceMaxS(data.settings.paceMaxS ?? DEFAULT_PACE_MAX_SEC);
         setRoutes(data.routes);
         setRouteName(data.selected.name);
         setRoute(data.selected);
@@ -251,11 +256,11 @@ export function App() {
     if (!boot) return;
     const timer = window.setTimeout(() => {
       backend
-        .saveSettings({ dark, runs, distance, time, route: routeName, skipExisting, smartFit })
+        .saveSettings({ dark, runs, distance, time, route: routeName, skipExisting, smartFit, paceMinS, paceMaxS })
         .catch((error) => appendLog(`保存设置失败：${errorMessage(error)}`));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [boot, dark, runs, distance, time, skipExisting, smartFit, routeName, appendLog]);
+  }, [boot, dark, runs, distance, time, skipExisting, smartFit, paceMinS, paceMaxS, routeName, appendLog]);
 
   const applyStats = useCallback(
     (payload: StatsPayload) => {
@@ -589,12 +594,19 @@ export function App() {
         time: plan.time,
         route: plan.route,
         smartFit: plan.smartFit,
+        paceMinS: plan.paceMinS,
+        paceMaxS: plan.paceMaxS,
       });
     }, 250);
   }, [distance, autoPreview]);
 
   useEffect(() => () => {
     if (autoPreviewTimer.current !== null) window.clearTimeout(autoPreviewTimer.current);
+  }, []);
+
+  const handlePaceChange = useCallback((nextMin: number, nextMax: number) => {
+    setPaceMinS(nextMin);
+    setPaceMaxS(nextMax);
   }, []);
 
   const handleSmartFitChange = useCallback(
@@ -610,13 +622,15 @@ export function App() {
         time: plan.time,
         route: plan.route,
         smartFit: value,
+        paceMinS: plan.paceMinS,
+        paceMaxS: plan.paceMaxS,
       });
     },
     [resetPreview, autoPreview],
   );
 
   const openMap = useCallback(async (): Promise<PreviewMapResult | null> => {
-    const request: PreviewRequest = { runs, distance, date, time, route: routeName, smartFit };
+    const request: PreviewRequest = { runs, distance, date, time, route: routeName, smartFit, paceMinS, paceMaxS };
     setNetworkBusy(true);
     try {
       // 打开地图是普通浏览动作，不弹顶部提示；需要说明的情况由卡片内联显示。
@@ -627,7 +641,7 @@ export function App() {
     } finally {
       setNetworkBusy(false);
     }
-  }, [runs, distance, date, time, routeName, smartFit, notify]);
+  }, [runs, distance, date, time, routeName, smartFit, paceMinS, paceMaxS, notify]);
 
   const openPlanner = useCallback(async () => {
     setNetworkBusy(true);
@@ -837,7 +851,9 @@ export function App() {
         previewInputs.date !== date ||
         previewInputs.time !== time ||
         previewInputs.route !== routeName ||
-        previewInputs.smartFit !== smartFit),
+        previewInputs.smartFit !== smartFit ||
+        previewInputs.paceMinS !== paceMinS ||
+        previewInputs.paceMaxS !== paceMaxS),
   );
   const busy = task.busy || networkBusy || login.loading;
   const modalOpen = consentOpen || login.open || confirm !== null;
@@ -879,12 +895,14 @@ export function App() {
                 onRunsChange={setRuns}
                 distance={distance}
                 onDistanceChange={handleDistanceChange}
+                paceMin={paceMinS}
+                paceMax={paceMaxS}
+                onPaceChange={handlePaceChange}
+                dark={dark}
                 date={date}
                 onDateChange={setDate}
                 time={time}
                 onTimeChange={setTime}
-                skipExisting={skipExisting}
-                onSkipExistingChange={setSkipExisting}
                 routes={routes}
                 routeName={routeName}
                 onRouteChange={chooseRoute}
@@ -893,7 +911,8 @@ export function App() {
                 stale={Boolean(preview && previewInputs && (
                   previewInputs.runs !== runs || previewInputs.date !== date ||
                   previewInputs.time !== time || previewInputs.route !== routeName ||
-                  previewInputs.smartFit !== smartFit
+                  previewInputs.smartFit !== smartFit || previewInputs.paceMinS !== paceMinS ||
+                  previewInputs.paceMaxS !== paceMaxS
                 ))}
                 busy={task.busy || networkBusy}
                 onOpenMap={openMap}
@@ -923,6 +942,9 @@ export function App() {
               <LogsPage
                 weeks={weeks}
                 loggedIn={loggedIn}
+                skipExisting={skipExisting}
+                onSkipExistingChange={setSkipExisting}
+                busy={task.busy || networkBusy}
                 logs={logs}
                 onClear={() => setLogs([])}
               />
@@ -999,7 +1021,8 @@ export function App() {
         onCancel={() => setConfirm(null)}
       >
         <p>
-          即将按时间正序上传 <strong>{runs}</strong> 条记录，每条 <strong>{distance} km</strong>，路线为
+          即将按时间正序上传 <strong>{runs}</strong> 条记录，每条 <strong>{distance} km</strong>，动态配速
+          <strong> {formatPace(paceMinS)}–{formatPace(paceMaxS)}/km</strong>，路线为
           <strong> {routeDisplayName(routeName)}</strong>。
         </p>
         {remainingKm !== null && Number(runs) * Number(distance) > remainingKm + 1e-6 ? (

@@ -25,6 +25,8 @@ export interface SettingsView {
   route: string;
   skipExisting: boolean;
   smartFit: boolean;
+  paceMinS: number;
+  paceMaxS: number;
 }
 
 export interface RouteView {
@@ -156,6 +158,8 @@ export interface PreviewRequest {
   time: string;
   route: string;
   smartFit: boolean;
+  paceMinS: number;
+  paceMaxS: number;
 }
 
 export interface SettingsInput {
@@ -166,6 +170,8 @@ export interface SettingsInput {
   route: string;
   skipExisting: boolean;
   smartFit: boolean;
+  paceMinS: number;
+  paceMaxS: number;
 }
 
 export interface TaskRequest extends PreviewRequest {

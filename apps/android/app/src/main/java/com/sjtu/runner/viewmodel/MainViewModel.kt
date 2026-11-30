@@ -44,6 +44,8 @@ import kotlin.random.Random
 
 private const val PREFS = "app_prefs"
 private const val KEY_SKIP_EXISTING = "skip_existing"
+private const val KEY_PACE_MIN_SEC = "pace_min_sec"
+private const val KEY_PACE_MAX_SEC = "pace_max_sec"
 private const val KEY_PLAN_AUTO_ACTIVE = "plan_auto_active"
 private const val KEY_PLAN_AUTO_DAYS = "plan_auto_days"
 private const val KEY_PLAN_AUTO_DISTANCE = "plan_auto_distance"
@@ -55,7 +57,9 @@ data class RunConfig(
     val minute: Int = AppConfig.DEFAULT_RUN_MINUTE,
     val second: Int = AppConfig.DEFAULT_RUN_SECOND,
     val startDate: LocalDate = LocalDate.now().minusDays(1),
-    val routeDecision: RouteDecision? = null
+    val routeDecision: RouteDecision? = null,
+    val paceMinSec: Int = AppConfig.DEFAULT_PACE_MIN_SEC,
+    val paceMaxSec: Int = AppConfig.DEFAULT_PACE_MAX_SEC
 )
 
 /** 顶部浮层提示：`id` 变化才重播动画，5 秒后由界面主动 `clearNotice`。 */
@@ -122,6 +126,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _skipExisting = MutableStateFlow(true)
     val skipExisting: StateFlow<Boolean> = _skipExisting
+
+    private val _paceRange = MutableStateFlow(AppConfig.DEFAULT_PACE_MIN_SEC to AppConfig.DEFAULT_PACE_MAX_SEC)
+    val paceRange: StateFlow<Pair<Int, Int>> = _paceRange
 
     private val _autoPlanApplied = MutableStateFlow<AutoPlanApplied?>(null)
     val autoPlanApplied: StateFlow<AutoPlanApplied?> = _autoPlanApplied
@@ -237,6 +244,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun restorePrefs() {
         val store = prefs()
         _skipExisting.value = store.getBoolean(KEY_SKIP_EXISTING, true)
+        val rawMin = store.getInt(KEY_PACE_MIN_SEC, AppConfig.DEFAULT_PACE_MIN_SEC)
+            .coerceIn(AppConfig.MIN_PACE_SEC, AppConfig.MAX_PACE_SEC)
+        val rawMax = store.getInt(KEY_PACE_MAX_SEC, AppConfig.DEFAULT_PACE_MAX_SEC)
+            .coerceIn(AppConfig.MIN_PACE_SEC, AppConfig.MAX_PACE_SEC)
+        _paceRange.value = minOf(rawMin, rawMax) to maxOf(rawMin, rawMax)
         if (!store.getBoolean(KEY_PLAN_AUTO_ACTIVE, false)) return
         val runs = store.getInt(KEY_PLAN_AUTO_DAYS, 0)
         val distance = store.getString(KEY_PLAN_AUTO_DISTANCE, null)?.toDoubleOrNull()
@@ -250,6 +262,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSkipExisting(value: Boolean) {
         _skipExisting.value = value
         prefs().edit().putBoolean(KEY_SKIP_EXISTING, value).apply()
+    }
+
+    fun setPaceRange(minSec: Int, maxSec: Int) {
+        val lo = minSec.coerceIn(AppConfig.MIN_PACE_SEC, AppConfig.MAX_PACE_SEC)
+        val hi = maxSec.coerceIn(AppConfig.MIN_PACE_SEC, AppConfig.MAX_PACE_SEC)
+        val normalized = minOf(lo, hi) to maxOf(lo, hi)
+        _paceRange.value = normalized
+        prefs().edit()
+            .putInt(KEY_PACE_MIN_SEC, normalized.first)
+            .putInt(KEY_PACE_MAX_SEC, normalized.second)
+            .apply()
     }
 
     // ------------------------------------------------------------------ notice
@@ -480,6 +503,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         intervalSeconds = AppConfig.INTERVAL_SECONDS,
                         rules = rules,
                         truncateToTarget = config.routeDecision != RouteDecision.FULL_ROUTE,
+                        paceMinSec = config.paceMinSec,
+                        paceMaxSec = config.paceMaxSec,
                         log = { level, msg -> logMsg(level, msg) }
                     )
                     publishPreview(outcome, route.name, "待上传", i + 1, total)
@@ -586,6 +611,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     startTimeMs = System.currentTimeMillis(),
                     intervalSeconds = AppConfig.INTERVAL_SECONDS,
                     truncateToTarget = true,
+                    paceMinSec = currentConfig.paceMinSec,
+                    paceMaxSec = currentConfig.paceMaxSec,
                     log = { level, msg -> logMsg(level, msg) }
                 )
                 publishPreview(outcome, route.name, "离线预览", 1, 1)

@@ -107,11 +107,18 @@ object DataGenerator {
         coordinates: List<LngLat>, userId: String, targetDistanceM: Double, startTimeMs: Long,
         intervalSeconds: Int = 3, rules: PointRules = PointRules(9,180,540),
         truncateToTarget: Boolean = true, seed: Long = Random.nextLong(1,2_147_483_647),
+        paceMinSec: Int? = null, paceMaxSec: Int? = null,
         log: (LogLevel,String)->Unit
     ): RunOutcome {
         require(coordinates.size in 2..30_000 && coordinates.all { (x,y)->x.isFinite()&&y.isFinite()&&abs(x)<=180&&abs(y)<=85 }
             && targetDistanceM.isFinite() && targetDistanceM in 100.0..50_000.0
             && startTimeMs in 0..8_000_000_000_000L && rules.spmin>0 && rules.spmax>=rules.spmin) { "路线、距离、时间或配速规则无效" }
+        val hasCustomPace = paceMinSec != null && paceMaxSec != null
+        if (hasCustomPace) {
+            require(paceMinSec!! in 180..540 && paceMaxSec!! in 180..540 && paceMinSec <= paceMaxSec) {
+                "动态配速区间应在 3'00\"–9'00\"/km 之间"
+            }
+        }
         val target=if (truncateToTarget) targetDistanceM else max(targetDistanceM,correctedRouteDistance(coordinates))
         require(target<=50_000.0) { "完整路线超过模拟距离上限" }
         val low=max(1000.0/rules.spmax+0.15,0.5); val high=min(1000.0/rules.spmin-0.15,5.2)
@@ -127,17 +134,41 @@ object DataGenerator {
         val rng=Noise(seed); val path=Path(raw,rng.range(3.0,8.0))
         val offset=if (closed) rng.range(0.0,path.length) else rng.range(0.0,min(25.0,path.length/4.0))
         val dir=if (closed&&rng.unit()<0.5) -1.0 else 1.0
-        val base=rng.range(2.75,3.55).coerceIn(low,high); val drift=rng.range(-0.04,0.03)
+        val safeLow = max(1000.0 / rules.spmax + 0.18, 0.5)
+        val safeHigh = min(1000.0 / rules.spmin - 0.18, 5.2)
+        val base: Double
+        val drift: Double
+        val customEndV: Double?
+        if (hasCustomPace) {
+            val vSlow = (1000.0 / paceMaxSec!!).coerceIn(safeLow, safeHigh)
+            val vFast = (1000.0 / paceMinSec!!).coerceIn(safeLow, safeHigh)
+            val vLo = min(vSlow, vFast)
+            val vHi = max(vSlow, vFast)
+            val span = vHi - vLo
+            val vStart = vLo + span * rng.range(0.55, 0.88)
+            val fatigueDrop = rng.range(0.035, 0.085)
+            val vFloor = min(vStart, max(vLo + 0.08 * span, safeLow + 0.06))
+            base = vStart
+            drift = 0.0
+            customEndV = max(vStart * (1.0 - fatigueDrop), vFloor)
+        } else {
+            base = rng.range(2.75, 3.55).coerceIn(low, high)
+            drift = rng.range(-0.04, 0.03)
+            customEndV = null
+        }
         val stopGoal=target+rng.range(15.0,60.0)
         val wait=if (rng.unit()<0.3) floor(rng.range(3.0,11.0)) else 0.0
         val warm=floor(rng.range(3.0,8.0)); val cool=floor(rng.range(4.0,9.0)); val coolTarget=rng.range(0.4,0.85)
         val lane=rng.range(-1.8,1.8); val wave=rng.range(200.0,400.0); val amplitude=rng.range(0.4,0.8)
-        val alpha=rng.range(0.06,0.10); val sigma=rng.range(0.14,0.20); val cadence=min(rng.range(2.68,2.95),base/1.03-0.24*(base-3.0))
+        val alpha=rng.range(0.06,0.10)
+        val sigma=if (customEndV != null) rng.range(0.14,0.20) * (base / 3.1).coerceIn(0.75, 1.12) else rng.range(0.14,0.20)
+        val cadence=min(rng.range(2.68,2.95),base/1.03-0.24*(base-3.0))
         val lateralSigma=rng.range(0.8,1.4); val forwardSigma=rng.range(0.35,0.7)
         val skip=rng.range(0.22,0.33); val phase=floor(rng.range(0.0,1000.0)).toLong()
         val firstDelay=if (rng.unit()<0.3) floor(rng.range(150.0,320.0)+0.5).toLong() else 0L
         val turnCoeff=rng.range(0.12,0.22); val slow=rng.unit()<0.2; val slowAt=rng.range(0.4,0.6)*stopGoal
-        val slowFor=floor(rng.range(6.0,13.0)); val slowSpeed=rng.range(1.4,1.9)
+        val slowFor=floor(rng.range(6.0,13.0))
+        val slowSpeed=if (customEndV != null) min(max(rng.range(1.4,1.9), safeLow + 0.04), base * 0.88) else rng.range(1.4,1.9)
         var slowStarted: Double?=null; var cooling: Pair<Double,Double>?=null
         var s=0.0; var v=if (wait>0.0) 0.0 else 0.5; var steps=0.0; var reported=0; var cadenceNoise=0.0; var lateral=0.0; var forward=0.0
         val history=mutableListOf<XY>()
@@ -152,13 +183,18 @@ object DataGenerator {
                     val runTime=time-wait
                     if (wait>0.0&&runTime==1.0) v=0.5
                     val progress=min(runTime/warm,1.0); val ramp=progress*progress*(3.0-2.0*progress)
-                    var envelope=0.5+(base*(1.0+drift*min(s/stopGoal,1.0))-0.5)*ramp
+                    val frac = (s / stopGoal).coerceIn(0.0, 1.0)
+                    val cruise = if (customEndV != null) base - (base - customEndV) * frac.pow(1.35) else base * (1.0 + drift * frac)
+                    var envelope=0.5+(cruise-0.5)*ramp
                     slowStarted?.let { t -> val elapsed=time-t; if (elapsed<slowFor) { val fade=min(min(elapsed/2.0,(slowFor-elapsed)/2.0),1.0); envelope+=(slowSpeed-envelope)*fade } }
                     val stepAlpha=if (cooling!=null) { val (t,startV)=cooling!!; val f=min((time-t)/cool,1.0); val smoothF=f*f*(3.0-2.0*f); envelope=startV+(coolTarget-startV)*smoothF; 0.35 } else alpha
                     val pos=offset+dir*s; val a=path.tangent(pos,dir); val b=path.tangent(pos+dir*5.0,dir)
                     val angle=acos((a.x*b.x+a.y*b.y).coerceIn(-1.0,1.0))
                     val desired=envelope*(1.0-turnCoeff*min(angle/(PI/2.0),1.0))
-                    val old=v; v=(v+stepAlpha*(desired-v)+sigma*rng.normal()).coerceIn(0.1,5.2); s+=(old+v)/2.0
+                    val old=v
+                    val vLoClamp = if (customEndV != null && progress >= 1.0 && cooling == null) max(safeLow * 0.90, 0.1) else 0.1
+                    val vHiClamp = if (customEndV != null && progress >= 1.0 && cooling == null) min(safeHigh * 1.03, 5.2) else 5.2
+                    v=(v+stepAlpha*(desired-v)+sigma*rng.normal()).coerceIn(vLoClamp, vHiClamp); s+=(old+v)/2.0
                     cadenceNoise=0.85*cadenceNoise+0.06*rng.normal()
                     val freq=if (v>=1.8) (cadence+0.24*(v-3.0)+cadenceNoise).coerceIn(2.3,3.3) else if (v>=0.4) 1.4+0.45*v else 0.0
                     steps+=freq; if (rng.unit()>=0.08) reported=floor(steps).toInt()

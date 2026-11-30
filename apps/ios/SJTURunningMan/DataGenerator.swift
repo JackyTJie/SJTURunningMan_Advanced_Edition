@@ -166,7 +166,9 @@ enum DataGenerator {
   static func generate(
     coordinates: [Coord], userId: String, targetDistanceM: Double, startTimeMs: Int64,
     intervalSeconds: Int = 3, rules: PointRules = .default, truncateToTarget: Bool = true,
-    seed: Int64 = Int64.random(in: 1..<2_147_483_647), log: (LogLevel, String) -> Void
+    seed: Int64 = Int64.random(in: 1..<2_147_483_647),
+    paceMinSec: Int? = nil, paceMaxSec: Int? = nil,
+    log: (LogLevel, String) -> Void
   ) throws -> RunOutcome {
     guard (2...30_000).contains(coordinates.count),
       coordinates.allSatisfy({
@@ -175,6 +177,12 @@ enum DataGenerator {
       targetDistanceM.isFinite, (100.0...50_000.0).contains(targetDistanceM),
       (0...8_000_000_000_000).contains(startTimeMs), rules.spmin > 0, rules.spmax >= rules.spmin
     else { throw GeneratorError.invalid("路线、距离、时间或配速规则无效") }
+    let hasCustomPace = paceMinSec != nil && paceMaxSec != nil
+    if let pMin = paceMinSec, let pMax = paceMaxSec {
+      guard (180...540).contains(pMin), (180...540).contains(pMax), pMin <= pMax else {
+        throw GeneratorError.invalid("动态配速区间应在 3'00\"–9'00\"/km 之间")
+      }
+    }
     let target =
       truncateToTarget ? targetDistanceM : max(targetDistanceM, correctedRouteDistance(coordinates))
     guard target <= 50_000 else { throw GeneratorError.invalid("完整路线超过模拟距离上限") }
@@ -197,8 +205,28 @@ enum DataGenerator {
     let path = try Path(raw, rng.range(3.0, 8.0))
     let offset = closed ? rng.range(0.0, path.length) : rng.range(0.0, min(25.0, path.length / 4.0))
     let dir = closed && rng.unit() < 0.5 ? -1.0 : 1.0
-    let base = clamp(rng.range(2.75, 3.55), low, high)
-    let drift = rng.range(-0.04, 0.03)
+    let safeLow = max(1000.0 / Double(rules.spmax) + 0.18, 0.5)
+    let safeHigh = min(1000.0 / Double(rules.spmin) - 0.18, 5.2)
+    let base: Double
+    let drift: Double
+    let customEndV: Double?
+    if hasCustomPace, let pMin = paceMinSec, let pMax = paceMaxSec {
+      let vSlow = clamp(1000.0 / Double(pMax), safeLow, safeHigh)
+      let vFast = clamp(1000.0 / Double(pMin), safeLow, safeHigh)
+      let vLo = min(vSlow, vFast)
+      let vHi = max(vSlow, vFast)
+      let span = vHi - vLo
+      let vStart = vLo + span * rng.range(0.55, 0.88)
+      let fatigueDrop = rng.range(0.035, 0.085)
+      let vFloor = min(vStart, max(vLo + 0.08 * span, safeLow + 0.06))
+      base = vStart
+      drift = 0.0
+      customEndV = max(vStart * (1.0 - fatigueDrop), vFloor)
+    } else {
+      base = clamp(rng.range(2.75, 3.55), low, high)
+      drift = rng.range(-0.04, 0.03)
+      customEndV = nil
+    }
     let stopGoal = target + rng.range(15.0, 60.0)
     let wait = rng.unit() < 0.3 ? floor(rng.range(3.0, 11.0)) : 0.0
     let warm = floor(rng.range(3.0, 8.0))
@@ -208,7 +236,7 @@ enum DataGenerator {
     let wave = rng.range(200.0, 400.0)
     let amplitude = rng.range(0.4, 0.8)
     let alpha = rng.range(0.06, 0.10)
-    let sigma = rng.range(0.14, 0.20)
+    let sigma = customEndV != nil ? rng.range(0.14, 0.20) * clamp(base / 3.1, 0.75, 1.12) : rng.range(0.14, 0.20)
     let cadence = min(rng.range(2.68, 2.95), base / 1.03 - 0.24 * (base - 3.0))
     let lateralSigma = rng.range(0.8, 1.4)
     let forwardSigma = rng.range(0.35, 0.7)
@@ -219,7 +247,7 @@ enum DataGenerator {
     let slow = rng.unit() < 0.2
     let slowAt = rng.range(0.4, 0.6) * stopGoal
     let slowFor = floor(rng.range(6.0, 13.0))
-    let slowSpeed = rng.range(1.4, 1.9)
+    let slowSpeed = customEndV != nil ? min(max(rng.range(1.4, 1.9), safeLow + 0.04), base * 0.88) : rng.range(1.4, 1.9)
     var slowStarted: Double?
     var cooling: (Double, Double)?
     var s = 0.0
@@ -245,7 +273,9 @@ enum DataGenerator {
           if wait > 0.0 && runTime == 1.0 { v = 0.5 }
           let progress = min(runTime / warm, 1.0)
           let ramp = progress * progress * (3.0 - 2.0 * progress)
-          var envelope = 0.5 + (base * (1.0 + drift * min(s / stopGoal, 1.0)) - 0.5) * ramp
+          let frac = clamp(s / stopGoal, 0.0, 1.0)
+          let cruise = customEndV.map { base - (base - $0) * pow(frac, 1.35) } ?? (base * (1.0 + drift * frac))
+          var envelope = 0.5 + (cruise - 0.5) * ramp
           if let t = slowStarted {
             let elapsed = time - t
             if elapsed < slowFor {
@@ -268,7 +298,9 @@ enum DataGenerator {
           let angle = acos(clamp(a.x * b.x + a.y * b.y, -1.0, 1.0))
           let desired = envelope * (1.0 - turnCoeff * min(angle / (.pi / 2.0), 1.0))
           let old = v
-          v = clamp(v + stepAlpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2)
+          let vLoClamp = (customEndV != nil && progress >= 1.0 && cooling == nil) ? max(safeLow * 0.90, 0.1) : 0.1
+          let vHiClamp = (customEndV != nil && progress >= 1.0 && cooling == nil) ? min(safeHigh * 1.03, 5.2) : 5.2
+          v = clamp(v + stepAlpha * (desired - v) + sigma * rng.normal(), vLoClamp, vHiClamp)
           s += (old + v) / 2.0
           cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal()
           let freq =

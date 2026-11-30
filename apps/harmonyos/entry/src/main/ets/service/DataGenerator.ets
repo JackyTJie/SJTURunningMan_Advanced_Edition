@@ -178,13 +178,19 @@ export class DataGenerator {
         return value;
     }
     // intervalSeconds is retained for call compatibility; v2 has a 1 Hz hidden grid.
-    static async generate(coordinates: GpsPoint[], userId: string, targetDistanceM: number, startTimeMs: number, intervalSeconds: number = 3, rules: PointRules = new PointRules(9, 180, 540), truncateToTarget: boolean = true, log: (level: LogLevel, msg: string) => void, seed: number = Math.floor(Math.random() * 2147483646) + 1): Promise<RunOutcome> {
+    static async generate(coordinates: GpsPoint[], userId: string, targetDistanceM: number, startTimeMs: number, intervalSeconds: number = 3, rules: PointRules = new PointRules(9, 180, 540), truncateToTarget: boolean = true, log: (level: LogLevel, msg: string) => void, seed: number = Math.floor(Math.random() * 2147483646) + 1, paceMinSec?: number, paceMaxSec?: number): Promise<RunOutcome> {
         if (coordinates.length < 2 || coordinates.length > 30000 || coordinates.some((p: GpsPoint): boolean => !Number.isFinite(p.lon) || !Number.isFinite(p.lat) || Math.abs(p.lon) > 180 || Math.abs(p.lat) > 85)
             || !Number.isFinite(targetDistanceM) || targetDistanceM < 100 || targetDistanceM > 50000
             || !Number.isSafeInteger(startTimeMs) || startTimeMs < 0 || startTimeMs > 8000000000000
             || !Number.isFinite(rules.spmin) || !Number.isFinite(rules.spmax) || rules.spmin <= 0 || rules.spmax < rules.spmin
             || !Number.isSafeInteger(seed)) {
             throw new Error('路线、距离、时间或配速规则无效');
+        }
+        const hasCustomPace = paceMinSec !== undefined && paceMaxSec !== undefined;
+        if (hasCustomPace) {
+            if (!Number.isFinite(paceMinSec) || !Number.isFinite(paceMaxSec) || paceMinSec! < 180 || paceMaxSec! > 540 || paceMinSec! > paceMaxSec!) {
+                throw new Error('动态配速区间应在 3\'00"–9\'00"/km 之间');
+            }
         }
         const target = truncateToTarget ? targetDistanceM : Math.max(targetDistanceM, DataGenerator.correctedRouteDistance(coordinates));
         if (target > 50000) {
@@ -220,8 +226,27 @@ export class DataGenerator {
         const path = new MotionPath(raw, rng.range(3, 8));
         const offset = closed ? rng.range(0, path.length) : rng.range(0, Math.min(25, path.length / 4));
         const dir = closed && rng.unit() < 0.5 ? -1 : 1;
-        const base = DataGenerator.clamp(rng.range(2.75, 3.55), low, high);
-        const drift = rng.range(-0.04, 0.03);
+        const safeLow = Math.max(1000 / rules.spmax + 0.18, 0.5);
+        const safeHigh = Math.min(1000 / rules.spmin - 0.18, 5.2);
+        let base: number;
+        let drift: number;
+        let customEndV: number = -1;
+        if (hasCustomPace) {
+            const vSlow = DataGenerator.clamp(1000 / paceMaxSec!, safeLow, safeHigh);
+            const vFast = DataGenerator.clamp(1000 / paceMinSec!, safeLow, safeHigh);
+            const vLo = Math.min(vSlow, vFast);
+            const vHi = Math.max(vSlow, vFast);
+            const span = vHi - vLo;
+            const vStart = vLo + span * rng.range(0.55, 0.88);
+            const fatigueDrop = rng.range(0.035, 0.085);
+            const vFloor = Math.min(vStart, Math.max(vLo + 0.08 * span, safeLow + 0.06));
+            base = vStart;
+            drift = 0;
+            customEndV = Math.max(vStart * (1 - fatigueDrop), vFloor);
+        } else {
+            base = DataGenerator.clamp(rng.range(2.75, 3.55), low, high);
+            drift = rng.range(-0.04, 0.03);
+        }
         const stopGoal = target + rng.range(15, 60);
         const wait = rng.unit() < 0.3 ? Math.floor(rng.range(3, 11)) : 0;
         const warm = Math.floor(rng.range(3, 8));
@@ -231,7 +256,7 @@ export class DataGenerator {
         const wave = rng.range(200, 400);
         const amplitude = rng.range(0.4, 0.8);
         const alpha = rng.range(0.06, 0.10);
-        const sigma = rng.range(0.14, 0.20);
+        const sigma = customEndV >= 0 ? rng.range(0.14, 0.20) * DataGenerator.clamp(base / 3.1, 0.75, 1.12) : rng.range(0.14, 0.20);
         const cadence = Math.min(rng.range(2.68, 2.95), base / 1.03 - 0.24 * (base - 3.0));
         const lateralSigma = rng.range(0.8, 1.4);
         const forwardSigma = rng.range(0.35, 0.7);
@@ -242,7 +267,7 @@ export class DataGenerator {
         const slow = rng.unit() < 0.2;
         const slowAt = rng.range(0.4, 0.6) * stopGoal;
         const slowFor = Math.floor(rng.range(6, 13));
-        const slowSpeed = rng.range(1.4, 1.9);
+        const slowSpeed = customEndV >= 0 ? Math.min(Math.max(rng.range(1.4, 1.9), safeLow + 0.04), base * 0.88) : rng.range(1.4, 1.9);
         let slowStarted = -1;
         let cooling = -1;
         let coolStartV = 0;
@@ -274,7 +299,9 @@ export class DataGenerator {
                     }
                     const progress = Math.min(runTime / warm, 1);
                     const ramp = progress * progress * (3 - 2 * progress);
-                    let envelope = 0.5 + (base * (1 + drift * Math.min(s / stopGoal, 1)) - 0.5) * ramp;
+                    const frac = DataGenerator.clamp(s / stopGoal, 0, 1);
+                    const cruise = customEndV >= 0 ? base - (base - customEndV) * Math.pow(frac, 1.35) : base * (1 + drift * frac);
+                    let envelope = 0.5 + (cruise - 0.5) * ramp;
                     if (slowStarted >= 0 && time - slowStarted < slowFor) {
                         const elapsed = time - slowStarted;
                         const fade = Math.min(Math.min(elapsed / 2, (slowFor - elapsed) / 2), 1);
@@ -293,7 +320,9 @@ export class DataGenerator {
                     const angle = Math.acos(DataGenerator.clamp(a.x * b.x + a.y * b.y, -1, 1));
                     const desired = envelope * (1 - turnCoeff * Math.min(angle / (Math.PI / 2), 1));
                     const old = v;
-                    v = DataGenerator.clamp(v + stepAlpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2);
+                    const vLoClamp = (customEndV >= 0 && progress >= 1 && cooling < 0) ? Math.max(safeLow * 0.90, 0.1) : 0.1;
+                    const vHiClamp = (customEndV >= 0 && progress >= 1 && cooling < 0) ? Math.min(safeHigh * 1.03, 5.2) : 5.2;
+                    v = DataGenerator.clamp(v + stepAlpha * (desired - v) + sigma * rng.normal(), vLoClamp, vHiClamp);
                     s += (old + v) / 2;
                     cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal();
                     const freq = v >= 1.8 ? DataGenerator.clamp(cadence + 0.24 * (v - 3) + cadenceNoise, 2.3, 3.3) : v >= 0.4 ? 1.4 + 0.45 * v : 0;

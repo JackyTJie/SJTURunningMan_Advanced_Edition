@@ -55,7 +55,16 @@ struct MainView: View {
     private var daysLabel: String { showCustomDays ? "自定义" : "\(days)" }
 
     private var config: RunConfig {
-        RunConfig(days: days, distanceKm: distanceKm, hour: hour, minute: minute, second: second, startDate: startDate)
+        RunConfig(
+            days: days,
+            distanceKm: distanceKm,
+            hour: hour,
+            minute: minute,
+            second: second,
+            startDate: startDate,
+            paceMinSec: viewModel.paceMinSec,
+            paceMaxSec: viewModel.paceMaxSec
+        )
     }
 
     var body: some View {
@@ -179,7 +188,7 @@ struct MainView: View {
             stats: [
                 StatItem("次数", "\(days)"),
                 StatItem("距离", String(format: "%.1f km", distanceKm)),
-                StatItem("时间", String(format: "%02d:%02d:%02d", hour, minute, second))
+                StatItem("配速", "\(formatPaceSec(viewModel.paceMinSec))–\(formatPaceSec(viewModel.paceMaxSec))")
             ]
         )
         SemesterCard(
@@ -398,12 +407,6 @@ struct MainView: View {
                     .disabled(viewModel.running)
                 }
 
-                SkipExistingRow(
-                    checked: viewModel.skipExisting,
-                    enabled: !viewModel.running,
-                    onCheckedChange: { viewModel.setSkipExisting($0) }
-                )
-
                 SectionDivider()
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -422,6 +425,15 @@ struct MainView: View {
                         distanceKm = value
                     }
                 }
+
+                PaceRangeSlider(
+                    paceMinSec: viewModel.paceMinSec,
+                    paceMaxSec: viewModel.paceMaxSec,
+                    distanceKm: distanceKm,
+                    enabled: !viewModel.running
+                ) { minSec, maxSec in
+                    viewModel.setPaceRange(minSec: minSec, maxSec: maxSec)
+                }
             }
         }
     }
@@ -431,6 +443,11 @@ struct MainView: View {
     private var logsTab: some View {
         VStack(spacing: 14) {
             SemesterCalendar(loggedIn: viewModel.loggedIn, weeks: viewModel.semester.weeks)
+            SkipExistingRow(
+                checked: viewModel.skipExisting,
+                enabled: !viewModel.running,
+                onCheckedChange: { viewModel.setSkipExisting($0) }
+            )
             logSection
         }
     }

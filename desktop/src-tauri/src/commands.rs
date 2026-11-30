@@ -39,6 +39,8 @@ struct PreviewInputs {
     time: String,
     route: String,
     smart_fit: bool,
+    pace_min_s: u32,
+    pace_max_s: u32,
 }
 
 fn prepared_points(points: &[Point], smart_fit: bool) -> Vec<Point> {
@@ -148,6 +150,8 @@ pub struct SettingsView {
     route: String,
     skip_existing: bool,
     smart_fit: bool,
+    pace_min_s: u32,
+    pace_max_s: u32,
 }
 
 impl From<&Settings> for SettingsView {
@@ -160,6 +164,8 @@ impl From<&Settings> for SettingsView {
             route: value.route.clone(),
             skip_existing: value.skip_existing,
             smart_fit: value.smart_fit,
+            pace_min_s: value.pace_min_s,
+            pace_max_s: value.pace_max_s,
         }
     }
 }
@@ -436,6 +442,14 @@ pub struct PreviewMapResult {
     notice: Option<String>,
 }
 
+fn default_pace_min() -> u32 {
+    settings::DEFAULT_PACE_MIN_SEC
+}
+
+fn default_pace_max() -> u32 {
+    settings::DEFAULT_PACE_MAX_SEC
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewRequest {
@@ -446,6 +460,10 @@ pub struct PreviewRequest {
     route: String,
     #[serde(default)]
     smart_fit: bool,
+    #[serde(default = "default_pace_min")]
+    pace_min_s: u32,
+    #[serde(default = "default_pace_max")]
+    pace_max_s: u32,
 }
 
 impl PreviewRequest {
@@ -457,11 +475,20 @@ impl PreviewRequest {
             time: self.time.clone(),
             route: self.route.clone(),
             smart_fit: self.smart_fit,
+            pace_min_s: self.pace_min_s,
+            pace_max_s: self.pace_max_s,
         }
     }
 
     fn config(&self) -> Result<RunConfig, String> {
-        RunConfig::parse(&self.runs, &self.distance, &self.date, &self.time)
+        RunConfig::parse_with_pace(
+            &self.runs,
+            &self.distance,
+            &self.date,
+            &self.time,
+            self.pace_min_s,
+            self.pace_max_s,
+        )
     }
 }
 
@@ -476,6 +503,10 @@ pub struct SettingsInput {
     skip_existing: bool,
     #[serde(default)]
     smart_fit: bool,
+    #[serde(default = "default_pace_min")]
+    pace_min_s: u32,
+    #[serde(default = "default_pace_max")]
+    pace_max_s: u32,
 }
 
 #[derive(Deserialize)]
@@ -489,6 +520,10 @@ pub struct TaskRequest {
     skip_existing: bool,
     #[serde(default)]
     smart_fit: bool,
+    #[serde(default = "default_pace_min")]
+    pace_min_s: u32,
+    #[serde(default = "default_pace_max")]
+    pace_max_s: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -656,6 +691,12 @@ pub fn save_settings(
     }
     let plan_auto =
         app.auto_plan.as_ref() == Some(&(settings.runs.clone(), settings.distance.clone()));
+    let p_min = settings
+        .pace_min_s
+        .clamp(settings::MIN_PACE_SEC, settings::MAX_PACE_SEC);
+    let p_max = settings
+        .pace_max_s
+        .clamp(settings::MIN_PACE_SEC, settings::MAX_PACE_SEC);
     settings::save(
         &app.dir,
         &Settings {
@@ -667,6 +708,8 @@ pub fn save_settings(
             skip_existing: settings.skip_existing,
             smart_fit: settings.smart_fit,
             plan_auto,
+            pace_min_s: p_min.min(p_max),
+            pace_max_s: p_min.max(p_max),
         },
     )
 }
@@ -1328,11 +1371,13 @@ pub fn start_task(
     state: State<'_, Mutex<AppState>>,
     request: TaskRequest,
 ) -> Result<TaskStarted, String> {
-    let config = RunConfig::parse(
+    let config = RunConfig::parse_with_pace(
         &request.runs,
         &request.distance,
         &request.date,
         &request.time,
+        request.pace_min_s,
+        request.pace_max_s,
     )?;
     let mut app_state = lock(&state)?;
     if app_state.busy {
@@ -1375,6 +1420,8 @@ pub fn start_task(
         time: request.time,
         route: request.route,
         smart_fit: request.smart_fit,
+        pace_min_s: request.pace_min_s,
+        pace_max_s: request.pace_max_s,
     };
     let points = prepared_points(&route.points, request.smart_fit);
     drop(app_state);

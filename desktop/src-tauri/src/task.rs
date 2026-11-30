@@ -109,12 +109,13 @@ pub fn generate_seeded(
 ) -> Result<Preview, String> {
     let min = rules["rules"]["spmin"].as_f64().unwrap_or(180.0);
     let max = rules["rules"]["spmax"].as_f64().unwrap_or(540.0);
-    let result = crate::motion::generate(
+    let result = crate::motion::generate_with_pace(
         points,
         config.distance_km * 1_000.0,
         start_ms,
         min,
         max,
+        Some((config.pace_min_s as f64, config.pace_max_s as f64)),
         seed,
     )?;
     let mut id = rules["rules"]["id"].as_i64().unwrap_or(9);

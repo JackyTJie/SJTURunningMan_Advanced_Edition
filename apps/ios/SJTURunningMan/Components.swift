@@ -464,14 +464,15 @@ struct DistanceSlider: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(String(format: "%.1f", distanceKm))
-                    .font(.title2.weight(.bold))
+                Text(String(format: "%.2f", distanceKm))
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
                     .foregroundStyle(AppTheme.primary)
                 Text("km")
                     .font(.subheadline)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
                 Spacer()
-                Text("上限 \(Int(range.upperBound))km")
+                Text(String(format: "%.1f–%.1f km", range.lowerBound, range.upperBound))
                     .font(.caption2)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
             }
@@ -485,6 +486,186 @@ struct DistanceSlider: View {
             )
             .tint(AppTheme.primary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(AppTheme.cardLow, in: RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius)
+                .strokeBorder(AppTheme.outlineVariant, lineWidth: 1)
+        }
+    }
+}
+
+func formatPaceSec(_ sec: Int) -> String {
+    let clamped = min(max(sec, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+    return String(format: "%d'%02d\"", clamped / 60, clamped % 60)
+}
+
+private func paceSpeedRatio(_ sec: Int) -> CGFloat {
+    let span = CGFloat(AppConfig.maxPaceSec - AppConfig.minPaceSec)
+    return min(max(CGFloat(AppConfig.maxPaceSec - sec) / span, 0), 1)
+}
+
+/// 淡蓝（慢）→ 交大蓝 → 深蓝（快），与主色调保持一致。
+private func paceBlueColor(ratio: CGFloat) -> Color {
+    let t = Double(min(max(ratio, 0), 1))
+    let (r, g, b): (Double, Double, Double)
+    if t <= 0.5 {
+        let f = t / 0.5
+        r = (137 + (43 - 137) * f) / 255.0
+        g = (180 + (94 - 180) * f) / 255.0
+        b = (248 + (167 - 248) * f) / 255.0
+    } else {
+        let f = (t - 0.5) / 0.5
+        r = (43 + (18 - 43) * f) / 255.0
+        g = (94 + (62 - 94) * f) / 255.0
+        b = (167 + (130 - 167) * f) / 255.0
+    }
+    return Color(red: r, green: g, blue: b)
+}
+
+private func paceZoneLabel(_ paceMinSec: Int, _ paceMaxSec: Int) -> String {
+    let avg = (paceMinSec + paceMaxSec) / 2
+    if avg <= 230 { return "竞速冲刺" }
+    if avg <= 290 { return "节奏进阶" }
+    if avg <= 375 { return "有氧巡航" }
+    return "轻松慢跑"
+}
+
+/// 动态配速区间双滑块（3'00"–9'00"/km，中性底衬 + 淡蓝→深蓝渐变轨道）。
+struct PaceRangeSlider: View {
+    let paceMinSec: Int
+    let paceMaxSec: Int
+    let distanceKm: Double
+    let enabled: Bool
+    let onChange: (Int, Int) -> Void
+
+    @State private var activeThumb: Int = 0 // 0=none, 1=slow(left), 2=fast(right)
+
+    private var leftRatio: CGFloat { paceSpeedRatio(paceMaxSec) }
+    private var rightRatio: CGFloat { paceSpeedRatio(paceMinSec) }
+
+    private var durationHint: String {
+        let lo = max(1, Int((distanceKm * Double(paceMinSec) / 60.0).rounded()))
+        let hi = max(lo, Int((distanceKm * Double(paceMaxSec) / 60.0).rounded()))
+        return lo == hi ? "约 \(lo) 分钟" : "约 \(lo)–\(hi) 分钟"
+    }
+
+    var body: some View {
+        let slowColor = paceBlueColor(ratio: leftRatio)
+        let midColor = paceBlueColor(ratio: (leftRatio + rightRatio) / 2)
+        let fastColor = paceBlueColor(ratio: rightRatio)
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("动态配速")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.onSurface)
+                Text(paceZoneLabel(paceMinSec, paceMaxSec))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppTheme.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(AppTheme.primary.opacity(0.14), in: Capsule())
+                Spacer(minLength: 0)
+                Text("\(formatPaceSec(paceMinSec))–\(formatPaceSec(paceMaxSec))")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.primary)
+                + Text(" /km")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+            }
+
+            GeometryReader { geo in
+                let width = max(geo.size.width, 1)
+                let leftX = width * leftRatio
+                let rightX = width * rightRatio
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(AppTheme.outlineVariant.opacity(0.45))
+                        .frame(height: 7)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [slowColor, midColor, fastColor],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(0, rightX - leftX), height: 7)
+                        .offset(x: leftX)
+
+                    thumbView(color: slowColor, active: activeThumb == 1)
+                        .position(x: leftX, y: geo.size.height / 2)
+
+                    thumbView(color: fastColor, active: activeThumb == 2)
+                        .position(x: rightX, y: geo.size.height / 2)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard enabled else { return }
+                            let ratio = min(max(value.location.x / width, 0), 1)
+                            let rawSec = Int((Double(AppConfig.maxPaceSec) - Double(ratio) * Double(AppConfig.maxPaceSec - AppConfig.minPaceSec)) / 5.0) * 5
+                            let snapped = min(max(rawSec, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+                            if activeThumb == 0 {
+                                activeThumb = abs(value.location.x - leftX) <= abs(value.location.x - rightX) ? 1 : 2
+                            }
+                            if activeThumb == 1 {
+                                let nextMax = min(max(snapped, paceMinSec + 15), AppConfig.maxPaceSec)
+                                if nextMax != paceMaxSec { onChange(paceMinSec, nextMax) }
+                            } else {
+                                let nextMin = max(min(snapped, paceMaxSec - 15), AppConfig.minPaceSec)
+                                if nextMin != paceMinSec { onChange(nextMin, paceMaxSec) }
+                            }
+                        }
+                        .onEnded { _ in
+                            activeThumb = 0
+                        }
+                )
+            }
+            .frame(height: 28)
+
+            HStack {
+                Text("9'00\" 慢")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Spacer()
+                Text("\(durationHint) · 后程缓降防掉区")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Spacer()
+                Text("3'00\" 快")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(AppTheme.primary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(AppTheme.cardLow, in: RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius)
+                .strokeBorder(activeThumb != 0 ? AppTheme.primary : AppTheme.outlineVariant, lineWidth: 1)
+        }
+        .opacity(enabled ? 1 : 0.6)
+    }
+
+    private func thumbView(color: Color, active: Bool) -> some View {
+        ZStack {
+            Circle()
+                .fill(color)
+                .frame(width: active ? 24 : 20, height: active ? 24 : 20)
+                .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+            Circle()
+                .fill(.white.opacity(0.92))
+                .frame(width: 6, height: 6)
+        }
+        .animation(.easeOut(duration: 0.12), value: active)
     }
 }
 

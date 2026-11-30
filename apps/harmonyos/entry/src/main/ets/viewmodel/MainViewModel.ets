@@ -49,9 +49,13 @@ export class RunConfig {
   /** 起始（结束）日期，默认昨天 */
   startDate: Date = yesterday();
   routeDecision: RouteDecision | undefined = undefined;
+  paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC;
+  paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC;
 
   constructor(days: number, distanceKm: number, hour: number, minute: number, second: number,
-    startDate: Date, routeDecision: RouteDecision | undefined = undefined) {
+    startDate: Date, routeDecision: RouteDecision | undefined = undefined,
+    paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC,
+    paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC) {
     this.days = days;
     this.distanceKm = distanceKm;
     this.hour = hour;
@@ -59,6 +63,8 @@ export class RunConfig {
     this.second = second;
     this.startDate = startDate;
     this.routeDecision = routeDecision;
+    this.paceMinSec = paceMinSec;
+    this.paceMaxSec = paceMaxSec;
   }
 }
 
@@ -66,6 +72,8 @@ export class RunConfig {
 const PREFS_NAME: string = 'app_prefs';
 /** 跳过已有记录的日期（等价 Android KEY_SKIP_EXISTING） */
 const KEY_SKIP_EXISTING: string = 'skip_existing';
+const KEY_PACE_MIN_SEC: string = 'pace_min_sec';
+const KEY_PACE_MAX_SEC: string = 'pace_max_sec';
 /** 自动排计划是否生效 / 上次生效的次数与距离（跨启动保留，等价 Android 的四个 KEY_PLAN_AUTO_*） */
 const KEY_PLAN_AUTO_ACTIVE: string = 'plan_auto_active';
 const KEY_PLAN_AUTO_DAYS: string = 'plan_auto_days';
@@ -135,6 +143,9 @@ export class MainViewModel {
   @Trace semesterWeeks: CalendarWeek[] = placeholderWeeks(todayCst());
   /** 是否跳过已有记录的日期（默认开启，持久化在 app_prefs/skip_existing） */
   @Trace skipExisting: boolean = true;
+  /** 动态配速区间（秒/公里，默认 4'30"–6'00"） */
+  @Trace paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC;
+  @Trace paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC;
   /** 最近一次自动排计划的结果（界面据此改写次数与距离） */
   @Trace autoPlanApplied: AutoPlanApplied | undefined = undefined;
 
@@ -410,6 +421,25 @@ export class MainViewModel {
     }
   }
 
+  /** 更新动态配速区间并持久化 */
+  setPaceRange(minSec: number, maxSec: number): void {
+    const lo = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(minSec)));
+    const hi = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(maxSec)));
+    this.paceMinSec = Math.min(lo, hi);
+    this.paceMaxSec = Math.max(lo, hi);
+    const store = this.prefs();
+    if (store === undefined) {
+      return;
+    }
+    try {
+      store.putSync(KEY_PACE_MIN_SEC, this.paceMinSec);
+      store.putSync(KEY_PACE_MAX_SEC, this.paceMaxSec);
+      store.flushSync();
+    } catch (e) {
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'persist pace range failed: %{public}s', errorText(e as Object));
+    }
+  }
+
   /** 本学期已有记录的日期键集合（供 buildSchedule 跳过） */
   private occupiedDays(): Set<string> {
     const occupied: Set<string> = new Set<string>();
@@ -459,6 +489,14 @@ export class MainViewModel {
       const skip = store.getSync(KEY_SKIP_EXISTING, true);
       if (typeof skip === 'boolean') {
         this.skipExisting = skip as boolean;
+      }
+      const rawMin = store.getSync(KEY_PACE_MIN_SEC, AppConfig.DEFAULT_PACE_MIN_SEC);
+      const rawMax = store.getSync(KEY_PACE_MAX_SEC, AppConfig.DEFAULT_PACE_MAX_SEC);
+      if (typeof rawMin === 'number' && typeof rawMax === 'number') {
+        const lo = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(rawMin as number)));
+        const hi = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(rawMax as number)));
+        this.paceMinSec = Math.min(lo, hi);
+        this.paceMaxSec = Math.max(lo, hi);
       }
       const active = store.getSync(KEY_PLAN_AUTO_ACTIVE, false);
       if (active !== true) {
@@ -567,7 +605,7 @@ export class MainViewModel {
           return;
         }
         await this.runUpload(new RunConfig(config.days, config.distanceKm, config.hour, config.minute,
-          config.second, config.startDate, RouteDecision.TRUNCATE), coordinates);
+          config.second, config.startDate, RouteDecision.TRUNCATE, config.paceMinSec, config.paceMaxSec), coordinates);
         return;
       }
 
@@ -606,7 +644,7 @@ export class MainViewModel {
       ? conflict.routeDistanceM / 1000.0
       : base.distanceKm;
     await this.startUpload(new RunConfig(base.days, distanceKm, base.hour, base.minute, base.second,
-      base.startDate, decision));
+      base.startDate, decision, base.paceMinSec, base.paceMaxSec));
   }
 
   /** 停止任务（等价 job?.cancel()，在每轮循环边界生效） */
@@ -695,7 +733,7 @@ export class MainViewModel {
           AppConfig.INTERVAL_SECONDS, rules, config.routeDecision !== RouteDecision.FULL_ROUTE,
           (level: LogLevel, msg: string) => {
             this.logMsg(level, msg);
-          });
+          }, Math.floor(Math.random() * 2147483646) + 1, config.paceMinSec, config.paceMaxSec);
 
         this.publishPreview(outcome, routeName, '待上传', i + 1, days);
         this.logMsg(LogLevel.INFO,
@@ -812,7 +850,9 @@ export class MainViewModel {
         AppConfig.INTERVAL_SECONDS, new PointRules(9, 180, 540), true,
         (level: LogLevel, msg: string) => {
           this.logMsg(level, msg);
-        });
+        }, Math.floor(Math.random() * 2147483646) + 1,
+        config !== undefined ? config.paceMinSec : this.paceMinSec,
+        config !== undefined ? config.paceMaxSec : this.paceMaxSec);
       this.publishPreview(outcome, routeName, '离线预览', 1, 1);
       this.logMsg(LogLevel.SUCCESS,
         `预览生成完成: ${(outcome.distanceM / 1000.0).toFixed(2)}km / ${outcome.pointCount}点 / ${outcome.jumpCount}处跳段`);

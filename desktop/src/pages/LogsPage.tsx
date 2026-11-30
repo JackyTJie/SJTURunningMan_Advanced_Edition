@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { CalendarWeek } from '../lib/backend';
 import { Calendar, CalendarLegend } from '../components/Calendar';
+import { SwitchField } from '../components/SwitchField';
 
 export interface LogEntry {
   id: number;
@@ -11,11 +12,22 @@ export interface LogEntry {
 interface LogsPageProps {
   weeks: CalendarWeek[];
   loggedIn: boolean;
+  skipExisting: boolean;
+  onSkipExistingChange: (value: boolean) => void;
+  busy: boolean;
   logs: LogEntry[];
   onClear: () => void;
 }
 
-export function LogsPage({ weeks, loggedIn, logs, onClear }: LogsPageProps) {
+export function LogsPage({
+  weeks,
+  loggedIn,
+  skipExisting,
+  onSkipExistingChange,
+  busy,
+  logs,
+  onClear,
+}: LogsPageProps) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = listRef.current;
@@ -39,6 +51,15 @@ export function LogsPage({ weeks, loggedIn, logs, onClear }: LogsPageProps) {
           <CalendarLegend />
           <div className="calendar-scroll">
             <Calendar weeks={weeks} loggedIn={loggedIn} />
+          </div>
+          <div className="calendar-footer-switch">
+            <SwitchField
+              label="跳过已有记录的日期"
+              supportingText="已有记录的日期会前移，条数不变"
+              checked={skipExisting}
+              onCheckedChange={onSkipExistingChange}
+              disabled={busy}
+            />
           </div>
         </div>
       </md-outlined-card>

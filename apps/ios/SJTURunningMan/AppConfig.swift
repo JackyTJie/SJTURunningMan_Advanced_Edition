@@ -35,6 +35,10 @@ enum AppConfig {
     static let maxDistanceKm = 5.0
     static let minDistanceKm = 1.2
     static let defaultDistanceKm = 4.0
+    static let minPaceSec = 180
+    static let maxPaceSec = 540
+    static let defaultPaceMinSec = 270
+    static let defaultPaceMaxSec = 360
     static let defaultRunHour = 8
     static let defaultRunMinute = 0
     static let defaultRunSecond = 0

@@ -9,6 +9,8 @@ import SwiftUI
 import Observation
 
 private let prefsSkipExisting = "skip_existing"
+private let prefsPaceMinSec = "pace_min_sec"
+private let prefsPaceMaxSec = "pace_max_sec"
 private let prefsPlanAutoActive = "plan_auto_active"
 private let prefsPlanAutoDays = "plan_auto_days"
 private let prefsPlanAutoDistance = "plan_auto_distance"
@@ -53,6 +55,8 @@ final class MainViewModel {
     var semester = SemesterView(weeks: placeholderWeeks(todayCST()))
     var notice: Notice?
     var skipExisting = true
+    var paceMinSec = AppConfig.defaultPaceMinSec
+    var paceMaxSec = AppConfig.defaultPaceMaxSec
     var autoPlanApplied: AutoPlanApplied?
 
     /// 记录当前 UI 配置，供路线冲突确认后复用。
@@ -167,6 +171,12 @@ final class MainViewModel {
     private func restorePrefs() {
         let store = UserDefaults.standard
         skipExisting = store.object(forKey: prefsSkipExisting) as? Bool ?? true
+        let rawMin = (store.object(forKey: prefsPaceMinSec) as? Int) ?? AppConfig.defaultPaceMinSec
+        let rawMax = (store.object(forKey: prefsPaceMaxSec) as? Int) ?? AppConfig.defaultPaceMaxSec
+        let lo = min(max(rawMin, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+        let hi = min(max(rawMax, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+        paceMinSec = min(lo, hi)
+        paceMaxSec = max(lo, hi)
         guard store.bool(forKey: prefsPlanAutoActive) else { return }
         guard let runs = store.object(forKey: prefsPlanAutoDays) as? Int,
               let distance = store.string(forKey: prefsPlanAutoDistance).flatMap(Double.init),
@@ -180,6 +190,16 @@ final class MainViewModel {
     func setSkipExisting(_ value: Bool) {
         skipExisting = value
         UserDefaults.standard.set(value, forKey: prefsSkipExisting)
+    }
+
+    func setPaceRange(minSec: Int, maxSec: Int) {
+        let lo = min(max(minSec, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+        let hi = min(max(maxSec, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+        paceMinSec = min(lo, hi)
+        paceMaxSec = max(lo, hi)
+        let store = UserDefaults.standard
+        store.set(paceMinSec, forKey: prefsPaceMinSec)
+        store.set(paceMaxSec, forKey: prefsPaceMaxSec)
     }
 
     /// 应用启动时是否已经带着 jAccount / 体育平台的会话 Cookie。
@@ -416,6 +436,8 @@ final class MainViewModel {
                         intervalSeconds: AppConfig.intervalSeconds,
                         rules: rules,
                         truncateToTarget: config.routeDecision != .fullRoute,
+                        paceMinSec: config.paceMinSec,
+                        paceMaxSec: config.paceMaxSec,
                         log: { [weak self] level, msg in self?.logMsg(level, msg) }
                     )
                     self.publishPreview(outcome, routeName: route.name, status: "待上传", index: index + 1, total: total)
@@ -505,6 +527,8 @@ final class MainViewModel {
                     startTimeMs: Int64(Date().timeIntervalSince1970 * 1000),
                     intervalSeconds: AppConfig.intervalSeconds,
                     truncateToTarget: true,
+                    paceMinSec: self.currentConfig.paceMinSec,
+                    paceMaxSec: self.currentConfig.paceMaxSec,
                     log: { [weak self] level, msg in self?.logMsg(level, msg) }
                 )
                 self.publishPreview(outcome, routeName: route.name, status: "离线预览", index: 1, total: 1)

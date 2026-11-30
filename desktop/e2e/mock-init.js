@@ -134,6 +134,8 @@ function handle(command, args) {
           time: '08:00:00',
           route: 'default',
           skipExisting: true,
+          paceMinS: 270,
+          paceMaxS: 360,
         },
         routes: clone(routes),
         selected: clone(routeDetails.default),

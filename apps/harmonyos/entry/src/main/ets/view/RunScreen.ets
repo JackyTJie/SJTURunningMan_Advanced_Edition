@@ -3,7 +3,7 @@ import { MainViewModel, RunConfig } from '../viewmodel/MainViewModel';
 import { RouteConflict, RouteDecision, RoutePreview, TrackSample } from '../viewmodel/TaskModels';
 import { RouteInfo } from '../model/RouteInfo';
 import { SettingCard } from './CommonComponents';
-import { DistanceSlider, MenuDropdown, MenuOption, NumberField, SectionDivider } from './Controls';
+import { DistanceSlider, MenuDropdown, MenuOption, NumberField, PaceRangeSlider, SectionDivider, formatPaceSec } from './Controls';
 import { StatusCard, StatItem } from './StatusCard';
 import { ConsoleLog } from './ConsoleLog';
 import { SemesterProgressCard } from './SemesterViews';
@@ -112,7 +112,7 @@ export struct RunScreen {
     const parsed = parseDate(this.dateText);
     const startDate = parsed !== null ? parsed : yesterday();
     return new RunConfig(this.days, this.distanceKm, this.timeHour, this.timeMinute, this.timeSecond, startDate,
-      undefined);
+      undefined, this.viewModel.paceMinSec, this.viewModel.paceMaxSec);
   }
 
   /** 把自动排计划的「次数 × 单次距离」写回输入控件 */
@@ -173,8 +173,8 @@ export struct RunScreen {
     const result: StatItem[] = [];
     result.push(new StatItem('次数', `${this.days}`));
     result.push(new StatItem('距离', `${this.distanceKm.toFixed(1)} km`));
-    result.push(new StatItem('时间',
-      `${pad(this.timeHour)}:${pad(this.timeMinute)}:${pad(this.timeSecond)}`));
+    result.push(new StatItem('配速',
+      `${formatPaceSec(this.viewModel.paceMinSec)}–${formatPaceSec(this.viewModel.paceMaxSec)}`));
     return result;
   }
 
@@ -843,8 +843,6 @@ export struct RunScreen {
                     this.pickDate();
                   }
                 })
-              // 跳过已有记录的日期：与安卓版一致，位于日期之后、目标距离之前
-              this.SkipExistingRow()
               SettingCard({
                 label: '目标距离',
                 symbol: $r('sys.symbol.figure_run'),
@@ -852,6 +850,16 @@ export struct RunScreen {
               }) {
                 this.DistanceSliderBuilder()
               }
+              PaceRangeSlider({
+                paceMinSec: this.viewModel.paceMinSec,
+                paceMaxSec: this.viewModel.paceMaxSec,
+                distanceKm: this.distanceKm,
+                isEnabled: !this.viewModel.running,
+                onPaceRangeChange: (minSec: number, maxSec: number): void => {
+                  this.viewModel.setPaceRange(minSec, maxSec);
+                  this.viewModel.updateConfig(this.buildConfig());
+                }
+              })
             }
             .width('100%')
 

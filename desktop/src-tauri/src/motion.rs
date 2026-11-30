@@ -197,6 +197,18 @@ pub(crate) fn generate(
     max: f64,
     seed: i64,
 ) -> Result<Simulation, String> {
+    generate_with_pace(input, target, start, min, max, None, seed)
+}
+
+pub(crate) fn generate_with_pace(
+    input: &[Point],
+    target: f64,
+    start: i64,
+    min: f64,
+    max: f64,
+    pace_range: Option<(f64, f64)>,
+    seed: i64,
+) -> Result<Simulation, String> {
     if input.len() < 2
         || input.len() > 30_000
         || input.iter().any(|p| {
@@ -211,6 +223,12 @@ pub(crate) fn generate(
         || !(0..=8_000_000_000_000).contains(&start)
     {
         return Err("路线、距离、时间或配速规则无效".into());
+    }
+    if let Some((p_min, p_max)) = pace_range {
+        if !p_min.is_finite() || !p_max.is_finite() || p_min < 180.0 || p_max > 540.0 || p_min > p_max
+        {
+            return Err("动态配速区间应在 3'00\"–9'00\"/km 之间".into());
+        }
     }
     let low = (1000.0 / max + 0.15).max(0.5);
     let high = (1000.0 / min - 0.15).min(5.2);
@@ -251,8 +269,32 @@ pub(crate) fn generate(
     } else {
         1.0
     };
-    let base = rng.range(2.75, 3.55).clamp(low, high);
-    let drift = rng.range(-0.04, 0.03);
+    // 未传自定义区间时保持 v2 原始随机序列以通过跨平台一致性夹具；
+    // 传入用户动态配速区间时采用体育学渐进疲劳曲线（前稳后缓降，且锁在有效区间内）。
+    let (base, drift, custom_end_v, rule_floor) = if let Some((p_min, p_max)) = pace_range {
+        let safe_low = (1000.0 / max + 0.18).max(0.5);
+        let safe_high = (1000.0 / min - 0.18).min(5.2);
+        let v_slow = (1000.0 / p_max).clamp(safe_low, safe_high);
+        let v_fast = (1000.0 / p_min).clamp(safe_low, safe_high);
+        let (v_lo, v_hi) = if v_slow <= v_fast {
+            (v_slow, v_fast)
+        } else {
+            (v_fast, v_slow)
+        };
+        let span = v_hi - v_lo;
+        let v_start = v_lo + span * rng.range(0.55, 0.88);
+        let fatigue_drop = rng.range(0.035, 0.085);
+        let v_floor = (v_lo + 0.08 * span).max(safe_low + 0.06).min(v_start);
+        let v_end = (v_start * (1.0 - fatigue_drop)).max(v_floor);
+        (v_start, 0.0, Some(v_end), Some((safe_low, safe_high)))
+    } else {
+        (
+            rng.range(2.75, 3.55).clamp(low, high),
+            rng.range(-0.04, 0.03),
+            None,
+            None,
+        )
+    };
     let stop_goal = target + rng.range(15.0, 60.0);
     let wait = if rng.unit() < 0.3 {
         rng.range(3.0, 11.0).floor()
@@ -266,7 +308,11 @@ pub(crate) fn generate(
     let wave = rng.range(200.0, 400.0);
     let amplitude = rng.range(0.4, 0.8);
     let alpha = rng.range(0.06, 0.10);
-    let sigma = rng.range(0.14, 0.20);
+    let sigma = if custom_end_v.is_some() {
+        rng.range(0.14, 0.20) * (base / 3.1).clamp(0.75, 1.12)
+    } else {
+        rng.range(0.14, 0.20)
+    };
     let cadence = rng.range(2.68, 2.95).min(base / 1.03 - 0.24 * (base - 3.0));
     let lateral_sigma = rng.range(0.8, 1.4);
     let forward_sigma = rng.range(0.35, 0.7);
@@ -281,7 +327,14 @@ pub(crate) fn generate(
     let slow = rng.unit() < 0.2;
     let slow_at = rng.range(0.4, 0.6) * stop_goal;
     let slow_for = rng.range(6.0, 13.0).floor();
-    let slow_speed = rng.range(1.4, 1.9);
+    let slow_speed = {
+        let raw_slow = rng.range(1.4, 1.9);
+        if let Some((safe_low, _)) = rule_floor {
+            raw_slow.max(safe_low + 0.04).min(base * 0.88)
+        } else {
+            raw_slow
+        }
+    };
     let mut slow_started: Option<f64> = None;
     let mut cooling: Option<(f64, f64)> = None;
     let mut s = 0.0;
@@ -311,8 +364,15 @@ pub(crate) fn generate(
                 }
                 let progress = (run_time / warm).min(1.0);
                 let ramp = progress * progress * (3.0 - 2.0 * progress);
-                let mut envelope =
-                    0.5 + (base * (1.0 + drift * (s / stop_goal).min(1.0)) - 0.5) * ramp;
+                let frac = (s / stop_goal).clamp(0.0, 1.0);
+                let cruise = if let Some(v_end) = custom_end_v {
+                    // 体育学渐进疲劳曲线：前程平稳，后程受心率漂移与肌疲劳影响缓慢降速，不掉出有效区间
+                    let fatigue_curve = frac.powf(1.35);
+                    base - (base - v_end) * fatigue_curve
+                } else {
+                    base * (1.0 + drift * frac)
+                };
+                let mut envelope = 0.5 + (cruise - 0.5) * ramp;
                 if let Some(t) = slow_started {
                     let elapsed = time - t;
                     if elapsed < slow_for {
@@ -334,7 +394,17 @@ pub(crate) fn generate(
                 let angle = (a.x * b.x + a.y * b.y).clamp(-1.0, 1.0).acos();
                 let desired = envelope * (1.0 - turn_coeff * (angle / (PI / 2.0)).min(1.0));
                 let old = v;
-                v = (v + step_alpha * (desired - v) + sigma * rng.normal()).clamp(0.1, 5.2);
+                let (v_min_clamp, v_max_clamp) = if progress >= 1.0 && cooling.is_none() {
+                    if let Some((safe_low, safe_high)) = rule_floor {
+                        ((safe_low * 0.90).max(0.1), (safe_high * 1.03).min(5.2))
+                    } else {
+                        (0.1, 5.2)
+                    }
+                } else {
+                    (0.1, 5.2)
+                };
+                v = (v + step_alpha * (desired - v) + sigma * rng.normal())
+                    .clamp(v_min_clamp, v_max_clamp);
                 s += (old + v) / 2.0;
                 cadence_noise = 0.85 * cadence_noise + 0.06 * rng.normal();
                 let freq = if v >= 1.8 {
@@ -607,6 +677,97 @@ mod tests {
             assert!(generate(&route, target, 0, min, max, 1).is_err());
         }
         assert!(generate(&[route[0], route[0]], 1200.0, 0, 180.0, 540.0, 1).is_err());
+        assert!(
+            generate_with_pace(&route, 1200.0, 0, 180.0, 540.0, Some((170.0, 300.0)), 1).is_err()
+        );
+        assert!(
+            generate_with_pace(&route, 1200.0, 0, 180.0, 540.0, Some((360.0, 270.0)), 1).is_err()
+        );
+    }
+
+    #[test]
+    fn dynamic_pace_range_stays_valid_and_slows_naturally_late_in_run() {
+        let route = route::parse(route::DEFAULT_ROUTE).unwrap();
+        for (p_min, p_max) in [(180.0, 225.0), (270.0, 360.0), (450.0, 540.0)] {
+            for seed in 1..=10 {
+                let sim = generate_with_pace(
+                    &route,
+                    2000.0,
+                    1_700_000_000_000,
+                    180.0,
+                    540.0,
+                    Some((p_min, p_max)),
+                    seed,
+                )
+                .unwrap();
+                assert!(
+                    (180..=540).contains(&sim.pace),
+                    "pace {} out of [180,540] for range ({p_min},{p_max}) seed {seed}",
+                    sim.pace
+                );
+                let valid_d: f64 = sim
+                    .tracks
+                    .iter()
+                    .filter(|t| t["status"] == "normal")
+                    .map(|t| t["distance"].as_f64().unwrap() - 0.01)
+                    .sum();
+                assert!(
+                    valid_d >= 2000.0,
+                    "valid_d {valid_d:.1} < 2000 for range ({p_min},{p_max}) seed {seed}"
+                );
+            }
+        }
+        // Check progressive fatigue: average second-half pace > first-half pace across 15 seeds
+        let mut first_half_paces = Vec::new();
+        let mut second_half_paces = Vec::new();
+        for seed in 1..=15 {
+            let sim = generate_with_pace(
+                &route,
+                3000.0,
+                1_700_000_000_000,
+                180.0,
+                540.0,
+                Some((270.0, 360.0)),
+                seed,
+            )
+            .unwrap();
+            let pts: Vec<(Point, i64)> = sim
+                .tracks
+                .iter()
+                .filter(|t| t["status"] == "normal")
+                .flat_map(|t| t["points"].as_array().unwrap().iter())
+                .map(|p| {
+                    (
+                        Point {
+                            lon: p["latLng"]["longitude"].as_f64().unwrap(),
+                            lat: p["latLng"]["latitude"].as_f64().unwrap(),
+                        },
+                        p["locatetime"].as_i64().unwrap(),
+                    )
+                })
+                .collect();
+            let mid = pts.len() / 2;
+            let q1 = pts.len() / 8;
+            let q3 = pts.len() * 7 / 8;
+            let d1: f64 = pts[q1..mid]
+                .windows(2)
+                .map(|w| route::haversine(w[0].0, w[1].0))
+                .sum();
+            let t1 = (pts[mid - 1].1 - pts[q1].1) as f64;
+            let d2: f64 = pts[mid..q3]
+                .windows(2)
+                .map(|w| route::haversine(w[0].0, w[1].0))
+                .sum();
+            let t2 = (pts[q3 - 1].1 - pts[mid].1) as f64;
+            first_half_paces.push(t1 / d1);
+            second_half_paces.push(t2 / d2);
+        }
+        let avg1 = first_half_paces.iter().sum::<f64>() / first_half_paces.len() as f64;
+        let avg2 = second_half_paces.iter().sum::<f64>() / second_half_paces.len() as f64;
+        assert!(
+            avg2 > avg1,
+            "expected positive-split fatigue (second half {avg2:.1}s/km > first half {avg1:.1}s/km)"
+        );
     }
 }
 

@@ -32,7 +32,7 @@ export function TaskCelebration({ onComplete }: { onComplete: () => void }) {
     const emojiShapes: confetti.BitmapShape[] = [];
     // Older system WebViews may lack OffscreenCanvas/bitmap text support.
     // Keep the paper celebration available if emoji rasterization is unsupported.
-    for (const text of ['🎉', '🏃', '🏅', '⭐', '🦄', '💩']) {
+    for (const text of ['🎉', '🏃', '🏅', '⭐', '🦄']) {
       try {
         const shape = confetti.shapeFromText({ text, scalar: emojiScalar });
         if (typeof shape === 'object' && shape.type === 'bitmap') emojiShapes.push(shape);
