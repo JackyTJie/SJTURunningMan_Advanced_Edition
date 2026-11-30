@@ -552,9 +552,7 @@ mod tests {
         for (idx, pair) in unique.windows(2).enumerate() {
             let dt =
                 pair[1]["locatetime"].as_i64().unwrap() - pair[0]["locatetime"].as_i64().unwrap();
-            if idx == 0 && (450..=900).contains(&dt) {
-                short += 1;
-            } else if (870..=1130).contains(&dt) {
+            if (idx == 0 && (450..=900).contains(&dt)) || (870..=1130).contains(&dt) {
                 short += 1;
             } else {
                 assert!((1870..=2130).contains(&dt), "unexpected dt {dt} at {idx}");
