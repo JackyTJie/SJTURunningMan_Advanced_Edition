@@ -537,8 +537,8 @@ mod tests {
         );
         let (mut cos_sum, mut sin_sum) = (0.0, 0.0);
         for p in &unique {
-            let angle = (p["locatetime"].as_i64().unwrap().rem_euclid(1000) as f64) * 2.0 * PI
-                / 1000.0;
+            let angle =
+                (p["locatetime"].as_i64().unwrap().rem_euclid(1000) as f64) * 2.0 * PI / 1000.0;
             cos_sum += angle.cos();
             sin_sum += angle.sin();
         }

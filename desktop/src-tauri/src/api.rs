@@ -544,8 +544,12 @@ impl Session {
         let lat = 31.0276 + rand::Rng::random_range(&mut rng, -0.0025..=0.0025);
         let location = format!(
             "{},{}",
-            format!("{lon:.7}").trim_end_matches('0').trim_end_matches('.'),
-            format!("{lat:.7}").trim_end_matches('0').trim_end_matches('.')
+            format!("{lon:.7}")
+                .trim_end_matches('0')
+                .trim_end_matches('.'),
+            format!("{lat:.7}")
+                .trim_end_matches('0')
+                .trim_end_matches('.')
         );
         let rules: Value = checked(
             self.client

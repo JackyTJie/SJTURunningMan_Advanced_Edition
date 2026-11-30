@@ -31,11 +31,8 @@ export function RoutePreviewCard({
 }: RoutePreviewCardProps) {
   const live = useLiveRoute(route?.points ?? EMPTY_POINTS, distanceKm);
   const useSimulated = Boolean(preview && !stale && preview.points.length >= 2);
-  const points = useSimulated
-    ? preview!.points
-    : distanceKm !== undefined
-      ? live.points
-      : route?.points ?? EMPTY_POINTS;
+  const svgPoints = distanceKm !== undefined ? live.points : route?.points ?? EMPTY_POINTS;
+  const mapPoints = useSimulated ? preview!.points : svgPoints;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const postTheme = () => {
     if (!mapUrl) return;
@@ -46,22 +43,24 @@ export function RoutePreviewCard({
   };
   const syncMap = () => {
     if (!mapUrl) return;
-    frameRef.current?.contentWindow?.postMessage(
-      { type: 'sjturm-route-update', points, bounds: !useSimulated && distanceKm !== undefined ? live.bounds : undefined },
-      new URL(mapUrl).origin,
-    );
+    if (useSimulated) {
+      frameRef.current?.contentWindow?.postMessage(
+        { type: 'sjturm-route-update', points: mapPoints },
+        new URL(mapUrl).origin,
+      );
+    }
     postTheme();
   };
-  const distance = useSimulated
-    ? preview!.distanceM / 1000
-    : distanceKm !== undefined
-      ? distanceKm
+  const distance = distanceKm !== undefined
+    ? distanceKm
+    : useSimulated
+      ? preview!.distanceM / 1000
       : route?.distanceKm ?? 0;
-  const pointCount = points.length;
+  const pointCount = mapPoints.length;
   const jumpSegments = useSimulated
     ? preview!.jumpSegments
     : distanceKm !== undefined
-      ? points.flatMap((p, i) => i > 0 && meters(points[i - 1], p) > 150 ? [i] : [])
+      ? svgPoints.flatMap((p, i) => i > 0 && meters(svgPoints[i - 1], p) > 150 ? [i] : [])
       : route?.jumpSegments ?? [];
   const jumpCount = jumpSegments.length;
   const [mapUrl, setMapUrl] = useState<string | null>(null);
@@ -101,7 +100,7 @@ export function RoutePreviewCard({
     return () => { cancelled = true; };
   }, [route?.name, mapExpanded]);
 
-  useEffect(syncMap, [points, mapUrl]);
+  useEffect(syncMap, [mapPoints, mapUrl, useSimulated]);
 
   // 主题切换不重载 iframe，直接把新主题推给地图页面。
   useEffect(() => {
@@ -165,7 +164,7 @@ export function RoutePreviewCard({
           </div>
         ) : (
           <RouteMap
-            points={points}
+            points={svgPoints}
             bounds={distanceKm !== undefined ? live.bounds : undefined}
             height={380}
             fill={mode === 'workbench'}

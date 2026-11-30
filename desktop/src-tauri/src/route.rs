@@ -345,8 +345,12 @@ fn try_fit_stadium_xy(xy: &[(f64, f64)], spacing: f64) -> Option<Vec<(f64, f64)>
     let theta = 0.5 * (2.0 * cxy).atan2(cxx - cyy);
     let (ux, uy) = (theta.cos(), theta.sin());
     let (vx, vy) = (-uy, ux);
-    let (mut u_min, mut u_max, mut v_min, mut v_max) =
-        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    let (mut u_min, mut u_max, mut v_min, mut v_max) = (
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    );
     let uv: Vec<(f64, f64)> = raw
         .iter()
         .map(|&(x, y)| {
@@ -376,12 +380,8 @@ fn try_fit_stadium_xy(xy: &[(f64, f64)], spacing: f64) -> Option<Vec<(f64, f64)>
     };
     let mean_err = uv.iter().map(|&p| signed_dist(p, r)).sum::<f64>() / uv.len() as f64;
     r = (r + mean_err).max(15.0);
-    let rmse = (uv
-        .iter()
-        .map(|&p| signed_dist(p, r).powi(2))
-        .sum::<f64>()
-        / uv.len() as f64)
-        .sqrt();
+    let rmse =
+        (uv.iter().map(|&p| signed_dist(p, r).powi(2)).sum::<f64>() / uv.len() as f64).sqrt();
     let stadium_perim = 4.0 * h + 2.0 * std::f64::consts::PI * r;
     if rmse > 11.5 || ((stadium_perim - perim).abs() / stadium_perim) > 0.22 {
         return None;
@@ -447,8 +447,8 @@ fn fit_road_corners_xy(xy: &[(f64, f64)], spacing: f64) -> Vec<(f64, f64)> {
             dense.push(b);
             continue;
         }
-        let dot = (((b.0 - a.0) * (c.0 - b.0) + (b.1 - a.1) * (c.1 - b.1)) / (ab * bc))
-            .clamp(-1.0, 1.0);
+        let dot =
+            (((b.0 - a.0) * (c.0 - b.0) + (b.1 - a.1) * (c.1 - b.1)) / (ab * bc)).clamp(-1.0, 1.0);
         let turn_angle = dot.acos();
         if turn_angle > (10.0 * pi / 180.0) && turn_angle < (155.0 * pi / 180.0) {
             let target_r: f64 = if turn_angle <= (45.0 * pi / 180.0) {
