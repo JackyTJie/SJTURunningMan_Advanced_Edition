@@ -451,7 +451,7 @@ fn fit_road_corners_xy(xy: &[(f64, f64)], spacing: f64) -> Vec<(f64, f64)> {
             .clamp(-1.0, 1.0);
         let turn_angle = dot.acos();
         if turn_angle > (10.0 * pi / 180.0) && turn_angle < (155.0 * pi / 180.0) {
-            let target_r = if turn_angle <= (45.0 * pi / 180.0) {
+            let target_r: f64 = if turn_angle <= (45.0 * pi / 180.0) {
                 12.0
             } else {
                 8.0
