@@ -77,15 +77,16 @@ python3 scripts/package_desktop.py linux --binary target/release/sjturunningman 
 
 `APP_VERSION` overrides the displayed version; otherwise `desktop/src-tauri/build.rs` takes `package.version` from `desktop/src-tauri/Cargo.toml`, and `release.yml` asserts that it matches the tag. Python is used only for packaging scripts, never at application runtime. Release embeds the frontend and font subsets; Qt / Python / Chromium are not bundled, and Linux uses the system WebKitGTK. The legacy Python modules, `requirements.txt`, and the PyInstaller configuration have all been removed; only the packaging scripts under `scripts/` still use Python.
 
-### Desktop checks and release builds
+### CI checks and release builds
 
-`Native desktop checks` (`.github/workflows/desktop-check.yml`) runs on desktop push/PR changes and supports **Run workflow** in Actions. It installs the frontend, runs `tsc --noEmit` + Vite build, then `cargo fmt`, `cargo clippy`, `cargo test`, and the packaging-layout tests on Ubuntu. It builds no installers and normally finishes in a few minutes.
+- `PR Policy` (`.github/workflows/pr-policy.yml`) runs on all PRs targeting `dev` or `main` to enforce branch flow (regular PRs target `dev`; `main` accepts only `dev`, `hotfix/*`, or `release/*`), Conventional Commits PR titles, the 5 MB per-file limit, and forbidden-file checks, reporting `PR Policy Gate`.
+- `Desktop Checks` (`.github/workflows/desktop-check.yml`) and `Android Checks` (`.github/workflows/ci-android.yml`) run on `push` / `pull_request` to `main` and `dev` plus manual dispatch: PRs to `dev` are path-filtered, while pushes to `dev`/`main` and `dev -> main` integration PRs run full checks, reporting `Desktop Gate` and `Android Gate`.
 
 The Windows exe, macOS universal2 DMG, and Linux amd64/arm64 debs are built, verified, and uploaded by [`.github/workflows/release.yml`](../../.github/workflows/release.yml) on a tag push or manual release. macOS uses ad-hoc signing, without Developer ID or notarization. The real-WebView `--ui-smoke-test` needs a graphical session and is run locally rather than in the release pipeline.
 
 ### Automated release
 
-[`.github/workflows/release.yml`](../../.github/workflows/release.yml) runs on tag pushes (both `4.5.0` and `v4.5.0` work) or manual `workflow_dispatch`, building five artifacts plus a checksum file in parallel into a draft Release:
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml) runs on tag pushes (both `4.5.0` and `v4.5.0` work) or manual `workflow_dispatch`, building five artifacts plus a checksum file in parallel into a draft Release. Stable tags must be ancestors of `main`; prerelease tags (containing `-alpha`, `-beta`, `-rc`, etc.) may be tagged from `dev` and are automatically marked as prereleases:
 
 | Artifact | Runner |
 | --- | --- |

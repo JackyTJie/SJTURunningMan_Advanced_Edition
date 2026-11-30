@@ -1,0 +1,118 @@
+name: PR Policy
+
+on:
+  pull_request:
+    branches: [main, dev]
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  branch-flow:
+    name: Branch flow
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate target branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$BASE_REF" != "main" ]; then
+            exit 0
+          fi
+
+          if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::External fork PRs must target dev, not main."
+            exit 1
+          fi
+
+          case "$HEAD_REF" in
+            dev|hotfix/*|release/*)
+              exit 0
+              ;;
+            *)
+              echo "::error::PRs targeting main must come from dev, hotfix/*, or release/* (got '$HEAD_REF'). Retarget this PR to dev."
+              exit 1
+              ;;
+          esac
+
+  pr-title:
+    name: Semantic PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            style
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check forbidden files and file size limit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          failed=0
+          max_bytes=5242880
+
+          while IFS= read -r -d '' file; do
+            [ -f "$file" ] || continue
+
+            case "$file" in
+              .env|.env.*|*/.env|*/.env.*|*.jks|*.keystore|*.p12|*local.properties|*.DS_Store|dist/*|build/*|apps/android/app/build/*)
+                echo "::error file=$file::Forbidden file committed."
+                failed=1
+                ;;
+            esac
+
+            size=$(stat -c%s "$file")
+            if [ "$size" -gt "$max_bytes" ]; then
+              echo "::error file=$file::File size ($size bytes) exceeds 5 MB limit."
+              failed=1
+            fi
+          done < <(git diff --name-only --diff-filter=ACMR -z "$BASE_SHA" "$HEAD_SHA")
+
+          exit "$failed"
+
+  pr-policy-gate:
+    name: PR Policy Gate
+    needs: [branch-flow, pr-title, hygiene]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify policy jobs
+        env:
+          BRANCH_FLOW: ${{ needs.branch-flow.result }}
+          PR_TITLE: ${{ needs.pr-title.result }}
+          HYGIENE: ${{ needs.hygiene.result }}
+        run: |
+          if [ "$BRANCH_FLOW" != "success" ] || [ "$PR_TITLE" != "success" ] || [ "$HYGIENE" != "success" ]; then
+            echo "::error::PR Policy failed (branch-flow=$BRANCH_FLOW, pr-title=$PR_TITLE, hygiene=$HYGIENE)."
+            exit 1
+          fi

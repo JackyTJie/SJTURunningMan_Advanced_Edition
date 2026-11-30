@@ -22,7 +22,7 @@ apps/android/          安卓（Kotlin + Compose）
 apps/ios/              iOS（Swift + SwiftUI）
 apps/harmonyos/        鸿蒙（ArkTS）
 docs/                  用户文档（中文主 + en/ 镜像）
-.github/workflows/release.yml   发布流水线
+.github/workflows/     PR 门禁（pr-policy.yml）、桌面/安卓 CI 与发布流水线（release.yml）
 ```
 
 ## 改动边界（重要）
@@ -32,7 +32,14 @@ docs/                  用户文档（中文主 + en/ 镜像）
 3. **`assets/Routes/NeedsReview/` 是隔离区。** 里面的路线有跳段 / 长度 / 起终点问题，不要直接把它们加回内置列表。
 4. **路线坐标系**：路线文件存 BD09；桌面地图页默认百度、可切 OSM，百度点击直接是 BD09，OSM 瓦片是 WGS84、点击后转 BD09 保存，上传前由客户端转 GCJ02。见 [docs/routes.md](docs/routes.md)。
 5. **内层路径随目录整体搬迁后仍成立**（Gradle、Xcode pbxproj、hvigor 都是相对引用）。移动 `apps/<平台>/` 只需同步 `.gitignore` 里的前缀规则。
-6. **旧 Python / Qt 版只读归档在 `archive/python-qtui-legacy`。** 最后一版 `qtui.py`、`main.spec` 与整套 `src/` 模块永久留在那条分支上（同一快照另有 tag `python-qtui-final`），只用于比对旧版行为：不要合并回 `master`、不要 cherry-pick、也不要在那条分支上继续开发。归档说明见该分支的 `ARCHIVE.md`。
+6. **旧 Python / Qt 版只读归档在 `archive/python-qtui-legacy`。** 最后一版 `qtui.py`、`main.spec` 与整套 `src/` 模块永久留在那条分支上（同一快照另有 tag `python-qtui-final`），只用于比对旧版行为：不要合并回 `main` 或 `dev`、不要 cherry-pick、也不要在那条分支上继续开发。归档说明见该分支的 `ARCHIVE.md`。
+
+## 分支与 PR 规范
+
+- `main` 为默认展示与稳定发布分支，只接收来自 `dev`、`hotfix/*` 或 `release/*` 的 PR。
+- `dev` 为集成测试分支；所有常规改动分支（`feat/*`、`fix/*`、`docs/*`、`refactor/*`、`chore/*`、`ci/*`、`test/*`）必须从 `dev` 切出并提 PR 到 `dev`。
+- PR 标题须符合 Conventional Commits，合并前需通过 `PR Policy Gate`、`Desktop Gate`、`Android Gate`。
+- 正式版 tag 仅从 `main` 打出；预发布 tag（含 `-alpha` / `-beta` / `-rc`）可从 `dev` 打出。
 
 ## 四套实现的对应关系
 
@@ -72,7 +79,7 @@ cd apps/harmonyos && hvigorw assembleHap
 
 ## 测试现状
 
-Rust 电脑版有单元测试、本地 HTTP mock、后端 `--smoke-test` 与真实 WebView `--ui-smoke-test` 验收；`desktop/e2e/` 另有基于 mock IPC 的 Playwright 交互与截图检查（手动运行）。`desktop-check.yml` 在 PR / push 上跑前端构建、fmt、clippy、单元测试和 Chromium mock IPC 交互检查；安装包构建只在 `release.yml`（tag 或手动发布）执行。安卓保留既有单元及仪器测试。iOS / 鸿蒙仍按 [docs/testing.md](docs/testing.md) 手动验收。真实认证与上传另需有效账号验收。
+Rust 电脑版有单元测试、本地 HTTP mock、后端 `--smoke-test` 与真实 WebView `--ui-smoke-test` 验收；`desktop/e2e/` 另有基于 mock IPC 的 Playwright 交互与截图检查。CI 包含三组检查：`pr-policy.yml`（分支流向、Conventional Commits 标题、单文件 ≤ 5 MB 与禁提文件检查）、`desktop-check.yml`（前端构建、打包布局单测、fmt、clippy、cargo test 与 Chromium mock IPC 交互检查）和 `ci-android.yml`（安卓单元测试与 androidTest 编译）。提向 `dev` 的 PR 按路径过滤运行；`push` 到 `dev` / `main` 以及 `dev -> main` 的集成 PR 强制跑全量检测。安装包构建只在 `release.yml`（tag 或手动发布）执行。iOS / 鸿蒙仍按 [docs/testing.md](docs/testing.md) 手动验收，真实认证与上传需有效账号验收。
 
 ## 修改约定
 

@@ -1,10 +1,15 @@
+## 目标分支
+
+- [ ] 常规变更（`feat` / `fix` / `docs` / `chore` 等）：目标分支为 `dev`
+- [ ] 发布集成或紧急热修（`dev` / `hotfix/*` / `release/*`）：目标分支为 `main`
+
 ## 变更概述
 
-<!-- 用一句话清晰概括本次 PR 的核心改动，描述做了什么，避免模糊表述 -->
+<!-- 一句话概括本次 PR 做了什么 -->
 
 ## 变更动机
 
-<!-- 说明本次变更旨在解决的问题、实现的目标；如有关联 Issue，请填写 `Closes #xxx` / `Fixes #xxx` -->
+<!-- 说明解决的问题或目标；关联 Issue 请写 Closes #xxx / Fixes #xxx -->
 
 ## 受影响平台
 
@@ -13,20 +18,17 @@
 - [ ] iOS
 - [ ] HarmonyOS NEXT
 - [ ] 文档 / CI 流水线 / 项目基础设施
-> 注：项目各平台代码相互独立。若本次变更同时修改多个平台源码，请在此处说明跨平台改动理由。
 
 ## 验证方案与结果
 
-<!-- 描述执行的测试命令、界面操作步骤、观测到的预期结果；可附加截图、录屏作为佐证材料 -->
-
-- [ ] 桌面端：按照 `docs/testing.md` 手动测试清单完成全量验证
-- [ ] Android：执行 `cd apps/android && ./gradlew test`，单元测试全部通过
-- [ ] 已同步更新受影响文档与配图（中文文档 + `docs/en` 英文镜像文档）
+- [ ] 桌面端：通过本地构建与测试，并按 `docs/testing.md` 完成必要验收
+- [ ] Android：通过 `cd apps/android && ./gradlew test`
+- [ ] 文档变更已同步更新中文文档与 `docs/en/` 英文镜像
 
 ## 提交前检查清单
 
-- [ ] 未提交构建产出物：`build/`、`dist/`、`app/build/`、`*.apk` 等编译打包文件
-- [ ] 未提交本地环境目录：`.venv/`、`node_modules/`、IDE 工程配置、`.DS_Store` 等
-- [ ] 未提交任何敏感凭证：Cookie、账号密码、验证码、密钥库、`.env` 环境配置文件
-- [ ] 功能迭代类 PR 内不附带版本号修改
-- [ ] 提交消息符合 Conventional Commits 规范
+- [ ] PR 标题符合 Conventional Commits 规范（如 `feat(desktop): ...`）
+- [ ] 未提交构建产物、本地环境目录、IDE 配置或 `.DS_Store`
+- [ ] 未提交任何敏感凭证（Cookie、账号密码、验证码、keystore、`.env`）
+- [ ] 单文件体积不超过 5 MB
+- [ ] 功能 PR 未修改版本号

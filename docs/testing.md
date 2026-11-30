@@ -8,7 +8,7 @@
 | 电脑版 | ✅ 有 | Rust 单元测试、本地 HTTP mock、后端 / 真实 WebView smoke test、Playwright 交互与截图检查 |
 | iOS | ❌ 无 | 无测试 target |
 | 鸿蒙 | ❌ 无 | 目前只能手动验收（见下） |
-| CI | ✅ 桌面测试 | `desktop-check.yml` 在 Ubuntu 跑前端构建、fmt / clippy / 单元测试及 Chromium mock IPC 交互检查；安装包构建只在 release 流程执行 |
+| CI | ✅ 桌面 + 安卓 + PR 门禁 | `pr-policy.yml`、`desktop-check.yml` 与 `ci-android.yml` 覆盖 `dev` 与 `main`；提向 `dev` 的 PR 按路径过滤，`dev` 集成推送与 `dev -> main` PR 跑全量检测；安装包构建只在 `release.yml` 执行 |
 
 **补充测试是欢迎的** —— 新增测试的约定见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 

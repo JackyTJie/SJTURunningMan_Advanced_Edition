@@ -48,7 +48,7 @@ SJTURunningMan_Advanced_Edition/
 │   ├── ios/                iOS project (Swift / SwiftUI)
 │   └── harmonyos/          HarmonyOS project (ArkTS / stage model)
 ├── docs/                   This documentation
-└── .github/workflows/      release.yml
+└── .github/workflows/      PR policy, desktop/Android CI, and release workflows
 ```
 
 ## Suggested reading order

@@ -8,7 +8,7 @@
 | Desktop | ✅ Yes | Rust unit tests, local HTTP mocks, backend/real-WebView smoke tests, Playwright interaction and screenshot checks |
 | iOS | ❌ None | No test target |
 | HarmonyOS | ❌ None | Manual acceptance only (see below) |
-| CI | ✅ Desktop tests | `desktop-check.yml` runs frontend build, fmt / clippy / unit tests and Chromium mock IPC interaction checks on Ubuntu; installers run only in the release workflow |
+| CI | ✅ Desktop + Android + PR Policy | `pr-policy.yml`, `desktop-check.yml`, and `ci-android.yml` cover `dev` and `main`; PRs to `dev` are path-filtered while `dev` pushes and `dev -> main` PRs run full checks; installers build only in `release.yml` |
 
 **Additional tests are welcome** — see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
