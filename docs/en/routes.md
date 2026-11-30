@@ -26,9 +26,9 @@ This is where people get burned:
 | **GCJ02** | Amap / Tencent maps; **the client shifts to this before uploading** |
 | **BD09** | Baidu maps; **this is what route files store** |
 
-The desktop **route preview map uses OpenStreetMap only**; the **route planner defaults to Baidu Maps** and can switch to OpenStreetMap in the page. Baidu clicks are already BD09; OSM clicks are WGS84 and are converted to BD09 before being stored, so exported txt files remain compatible with legacy routes and with the upload pipeline. Mobile keeps using BD09.
+All platforms **default to OpenStreetMap for route preview and route design**, with **Baidu Maps kept as an optional fallback** in the planner. Baidu clicks are already BD09; OSM clicks are WGS84 and are converted to BD09 before being stored, so saved/exported routes remain compatible with legacy routes and with the upload pipeline.
 
-> The **desktop route planner** defaults to Baidu Maps and can switch to Leaflet + OpenStreetMap; the route preview uses OpenStreetMap only. **Android / HarmonyOS** route design still uses the Baidu Maps API. Only the base map differs — the exported coordinate format is identical.
+> **Consistent across platforms**: Desktop, Android, iOS, and HarmonyOS default to Leaflet + OpenStreetMap with Baidu Maps as an optional fallback; saved coordinates always use BD09.
 
 ## Route planner (desktop)
 

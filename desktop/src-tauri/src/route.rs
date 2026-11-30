@@ -221,7 +221,7 @@ pub fn resample(points: &[Point], target_m: f64, step_m: f64) -> Result<Vec<Poin
     Ok(result)
 }
 
-pub const BAIDU_MAP_AK: &str = "MYUXpppuOOvq99cP2AmDvplAW76VV8vr";
+pub const BAIDU_MAP_AK: &str = "edf4f74200f4c196a9a57c7c472809d9";
 const PREVIEW_TEMPLATE: &str = include_str!("route_preview.html");
 
 pub fn preview_html(points: &[Point], title: &str) -> String {
@@ -315,8 +315,8 @@ mod tests {
     fn planner_exposes_baidu_and_osm_without_static_leaflet() {
         let html = include_str!("../../../route_planner.html");
         assert!(html.contains("id=\"provider\""));
-        assert!(html.contains("value=\"baidu\" selected"));
-        assert!(html.contains("value=\"osm\""));
+        assert!(html.contains("value=\"osm\" selected"));
+        assert!(html.contains("value=\"baidu\""));
         assert!(html.contains("BMap.Map"));
         assert!(html.contains("wgs84ToBd09"));
         assert!(html.contains("bd09ToWgs84"));
