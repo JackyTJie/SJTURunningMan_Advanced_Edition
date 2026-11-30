@@ -129,8 +129,8 @@ export class MainViewModel {
   @Trace loginState: boolean = false;
   /** 本学期达标公里文本（未登录 / 缺失时为 `--`） */
   @Trace semesterKmText: string = '--';
-  /** 本学期完成率文本（服务器已是百分数） */
   @Trace semesterPercentText: string = '--';
+  @Trace remainingKm: number | undefined = undefined;
   /** 学期日历的周行（未登录时为按月份推断的占位日历） */
   @Trace semesterWeeks: CalendarWeek[] = placeholderWeeks(todayCst());
   /** 是否跳过已有记录的日期（默认开启，持久化在 app_prefs/skip_existing） */
@@ -324,6 +324,8 @@ export class MainViewModel {
     this.stats = data;
     this.semesterKmText = formatKm(data.resultKm);
     this.semesterPercentText = formatPercent(data.percent);
+    const rem = data.remainingKm();
+    this.remainingKm = rem !== undefined ? Math.max(0.0, rem) : undefined;
     let weeks: CalendarWeek[] | undefined = undefined;
     if (data.range !== undefined) {
       weeks = calendarWeeks(data.range, data.runDays);
@@ -389,6 +391,7 @@ export class MainViewModel {
     this.autoAdjustPending = false;
     this.semesterKmText = '--';
     this.semesterPercentText = '--';
+    this.remainingKm = undefined;
     this.semesterWeeks = placeholderWeeks(todayCst());
   }
 

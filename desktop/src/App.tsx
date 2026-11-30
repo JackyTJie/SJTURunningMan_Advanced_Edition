@@ -107,6 +107,7 @@ export function App() {
   const [weeks, setWeeks] = useState<CalendarWeek[]>([]);
   const [semesterKm, setSemesterKm] = useState('--');
   const [semesterPercent, setSemesterPercent] = useState('--');
+  const [remainingKm, setRemainingKm] = useState<number | null>(null);
   const [runDays, setRunDays] = useState(0);
   const [loggedIn, setLoggedIn] = useState(false);
   const [user, setUser] = useState('');
@@ -258,6 +259,7 @@ export function App() {
     (payload: StatsPayload) => {
       setSemesterKm(payload.km);
       setSemesterPercent(payload.percent);
+      setRemainingKm(payload.remainingKm);
       setRunDays(payload.runDays);
       if (payload.weeks) setWeeks(payload.weeks);
       payload.logs.forEach((message) => appendLog(message));
@@ -404,6 +406,7 @@ export function App() {
         setWeeks(result.weeks);
         setSemesterKm(result.km);
         setSemesterPercent(result.percent);
+        setRemainingKm(null);
         setRunDays(0);
         resetPreview();
         setLogin({ ...initialLogin });
@@ -971,9 +974,16 @@ export function App() {
         onCancel={() => setConfirm(null)}
       >
         <p>
-          即将上传 <strong>{runs}</strong> 条记录，每条 <strong>{distance} km</strong>，路线为
+          即将按时间正序上传 <strong>{runs}</strong> 条记录，每条 <strong>{distance} km</strong>，路线为
           <strong> {routeDisplayName(routeName)}</strong>。
         </p>
+        {remainingKm !== null && Number(runs) * Number(distance) > remainingKm + 1e-6 ? (
+          <p className="dialog-note" style={{ color: 'var(--md-sys-color-error)' }}>
+            {remainingKm <= 0
+              ? '本学期已达标，本次上传记录将不计入成绩。'
+              : `本次计划 ${(Number(runs) * Number(distance)).toFixed(2)} km，超出本学期剩余缺口 ${remainingKm.toFixed(2)} km；超出部分将不计入成绩（较早日期优先计分）。`}
+          </p>
+        ) : null}
         <p className="dialog-note">请确认已预览实际轨迹，并遵守使用承诺。</p>
       </ConfirmDialog>
       <ConfirmDialog

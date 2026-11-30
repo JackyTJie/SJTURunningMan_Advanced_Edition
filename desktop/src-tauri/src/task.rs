@@ -35,16 +35,11 @@ pub const MAX_LOOKBACK_DAYS: i64 = 120;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Schedule {
-    /// 实际要上传的日期，从「结束日期」向前排列。
     pub dates: Vec<NaiveDate>,
-    /// 因为已经有记录而被跳过的日期。
     pub skipped: Vec<NaiveDate>,
-    /// 向前翻到上限或学期起点仍未凑够设定的次数。
     pub truncated: bool,
 }
 
-/// 决定这批记录落在哪些日期。开启「跳过已有记录」后仍然上传设定的次数，
-/// 只是把已有记录的那几天往后（更早）挪；关闭时保持原来的连续向前生成。
 pub fn schedule(
     config: &RunConfig,
     skip_existing: bool,
@@ -58,8 +53,14 @@ pub fn schedule(
     };
     if !skip_existing {
         for index in 0..config.runs {
-            plan.dates.push(day_before(config.date, index as i64)?);
+            let date = day_before(config.date, index as i64)?;
+            if earliest.is_some_and(|start| date < start) {
+                plan.truncated = true;
+                break;
+            }
+            plan.dates.push(date);
         }
+        plan.dates.reverse();
         return Ok(plan);
     }
     let mut offset = 0i64;
@@ -76,6 +77,7 @@ pub fn schedule(
         }
         offset += 1;
     }
+    plan.dates.reverse();
     Ok(plan)
 }
 
@@ -359,7 +361,7 @@ mod tests {
         let plan = schedule(&config, false, &occupied(&["2026-10-15"]), None).unwrap();
         assert_eq!(
             plan.dates,
-            days(&["2026-10-15", "2026-10-14", "2026-10-13"])
+            days(&["2026-10-13", "2026-10-14", "2026-10-15"])
         );
         assert!(plan.skipped.is_empty());
         assert!(!plan.truncated);
@@ -377,7 +379,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             plan.dates,
-            days(&["2026-10-14", "2026-10-12", "2026-10-11"])
+            days(&["2026-10-11", "2026-10-12", "2026-10-14"])
         );
         assert_eq!(plan.skipped, days(&["2026-10-15", "2026-10-13"]));
         assert!(!plan.truncated);
@@ -390,13 +392,15 @@ mod tests {
         let plan = schedule(&config, true, &taken, Some(day("2026-09-25"))).unwrap();
         assert_eq!(
             plan.dates,
-            days(&["2026-09-30", "2026-09-29", "2026-09-28"])
+            days(&["2026-09-28", "2026-09-29", "2026-09-30"])
         );
         assert!(!plan.truncated);
-        // 学期只剩两天可跑时如实报告不足，不会跑到学期之外。
         let plan = schedule(&config, true, &taken, Some(day("2026-09-29"))).unwrap();
-        assert_eq!(plan.dates, days(&["2026-09-30", "2026-09-29"]));
+        assert_eq!(plan.dates, days(&["2026-09-29", "2026-09-30"]));
         assert!(plan.truncated);
+        let plain = schedule(&config, false, &HashSet::new(), Some(day("2026-10-01"))).unwrap();
+        assert_eq!(plain.dates, days(&["2026-10-01", "2026-10-02"]));
+        assert!(plain.truncated);
     }
 
     #[test]

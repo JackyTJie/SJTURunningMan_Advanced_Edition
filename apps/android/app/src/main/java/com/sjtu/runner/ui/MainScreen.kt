@@ -157,6 +157,7 @@ fun MainScreen(
         mutableStateOf(LocalDate.now().minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE))
     }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showExcessConfirm by remember { mutableStateOf(false) }
     var routeToDelete by remember { mutableStateOf<RouteInfo?>(null) }
     var commitmentAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_COMMITMENT_ACCEPTED, false)) }
 
@@ -250,7 +251,14 @@ fun MainScreen(
                         BottomActionBar(
                             running = running,
                             canStart = selectedRoute != null,
-                            onStart = { viewModel.startUpload(config) },
+                            onStart = {
+                                val rem = semester.remainingKm
+                                if (loggedIn && rem != null && days * distanceKm > rem + 1e-6) {
+                                    showExcessConfirm = true
+                                } else {
+                                    viewModel.startUpload(config)
+                                }
+                            },
                             onStop = { viewModel.stopUpload() },
                             onPreview = {
                                 tab = 1
@@ -419,6 +427,30 @@ fun MainScreen(
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+
+    if (showExcessConfirm) {
+        val rem = semester.remainingKm ?: 0.0
+        val planned = days * distanceKm
+        val message = if (rem <= 0.0) {
+            "本学期已达标，本次上传记录将不计入成绩。是否继续？"
+        } else {
+            "本次计划 %.2f km，超出本学期剩余缺口 %.2f km；超出部分将不计入成绩（已按时间正序上传，较早日期优先计分）。是否继续？".format(planned, rem)
+        }
+        AlertDialog(
+            onDismissRequest = { showExcessConfirm = false },
+            title = { Text("超额里程提醒") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExcessConfirm = false
+                    viewModel.startUpload(config)
+                }) { Text("继续上传") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExcessConfirm = false }) { Text("取消") }
+            }
+        )
     }
 
     conflict?.let { routeConflict ->

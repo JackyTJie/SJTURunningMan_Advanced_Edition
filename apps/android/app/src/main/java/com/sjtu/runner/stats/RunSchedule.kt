@@ -28,10 +28,17 @@ fun buildSchedule(
     val dates = mutableListOf<LocalDate>()
     val skipped = mutableListOf<LocalDate>()
     if (!skipExisting) {
+        var truncated = false
         for (index in 0 until runs) {
-            dates.add(endDate.minusDays(index.toLong()))
+            val date = endDate.minusDays(index.toLong())
+            if (earliest != null && date.isBefore(earliest)) {
+                truncated = true
+                break
+            }
+            dates.add(date)
         }
-        return RunSchedule(dates, skipped, false)
+        dates.reverse()
+        return RunSchedule(dates, skipped, truncated)
     }
     var offset = 0L
     var truncated = false
@@ -48,6 +55,7 @@ fun buildSchedule(
         }
         offset += 1
     }
+    dates.reverse()
     return RunSchedule(dates, skipped, truncated)
 }
 

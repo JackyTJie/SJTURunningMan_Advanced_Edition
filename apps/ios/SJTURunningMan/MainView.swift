@@ -26,6 +26,7 @@ struct MainView: View {
     @State private var showRouteDesign = false
     @State private var showDatePicker = false
     @State private var showCommitment = false
+    @State private var showExcessConfirm = false
     @State private var routeToDelete: RouteInfo?
 
     // 任务参数
@@ -510,7 +511,11 @@ struct MainView: View {
                 .tint(AppTheme.error)
             } else {
                 Button {
-                    viewModel.startUpload(config)
+                    if viewModel.loggedIn, let rem = viewModel.semester.remainingKm, Double(days) * distanceKm > rem + 1e-6 {
+                        showExcessConfirm = true
+                    } else {
+                        viewModel.startUpload(config)
+                    }
                 } label: {
                     actionLabel(
                         title: "开始任务",
@@ -616,6 +621,11 @@ struct MainView: View {
             .zIndex(2)
         }
 
+        if showExcessConfirm {
+            excessQuotaDialog
+                .zIndex(3)
+        }
+
         if let route = routeToDelete {
             deleteRouteDialog(route)
                 .zIndex(4)
@@ -649,6 +659,40 @@ struct MainView: View {
                     }
                     .buttonStyle(.glassProminent)
                     .tint(AppTheme.error)
+                }
+            }
+        }
+    }
+
+    private var excessQuotaDialog: some View {
+        let rem = viewModel.semester.remainingKm ?? 0.0
+        let planned = Double(days) * distanceKm
+        let message = rem <= 0.0
+            ? "本学期已达标，本次上传记录将不计入成绩。是否继续？"
+            : String(format: "本次计划 %.2f km，超出本学期剩余缺口 %.2f km；超出部分将不计入成绩（已按时间正序上传，较早日期优先计分）。是否继续？", planned, rem)
+        return DialogScrim(onTapOutside: { showExcessConfirm = false }) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("超额里程提醒")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(AppTheme.onSurface)
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button {
+                        showExcessConfirm = false
+                    } label: {
+                        Text("取消").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    Button {
+                        showExcessConfirm = false
+                        viewModel.startUpload(config)
+                    } label: {
+                        Text("继续上传").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
                 }
             }
         }

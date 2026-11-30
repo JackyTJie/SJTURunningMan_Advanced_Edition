@@ -747,6 +747,30 @@ export struct RunScreen {
       promptAction.showToast({ message: '请先登录！', duration: 1500 });
       return;
     }
+    const rem = this.viewModel.remainingKm;
+    const planned = config.days * config.distanceKm;
+    if (rem !== undefined && planned > rem + 1e-6) {
+      const message = rem <= 0
+        ? '本学期已达标，本次上传记录将不计入成绩。是否继续？'
+        : `本次计划 ${planned.toFixed(2)} km，超出本学期剩余缺口 ${rem.toFixed(2)} km；超出部分将不计入成绩（已按时间正序上传，较早日期优先计分）。是否继续？`;
+      AlertDialog.show({
+        title: '超额里程提醒',
+        message: message,
+        autoCancel: true,
+        alignment: DialogAlignment.Center,
+        primaryButton: {
+          value: '取消',
+          action: () => {}
+        },
+        secondaryButton: {
+          value: '继续上传',
+          action: () => {
+            this.viewModel.startUpload(config);
+          }
+        }
+      });
+      return;
+    }
     this.viewModel.startUpload(config);
   }
 

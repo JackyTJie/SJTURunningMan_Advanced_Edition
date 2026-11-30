@@ -69,6 +69,7 @@ data class SemesterView(
     val loggedIn: Boolean = false,
     val kmText: String = "--",
     val percentText: String = "--",
+    val remainingKm: Double? = null,
     val weeks: List<CalendarWeek> = emptyList()
 )
 
@@ -178,6 +179,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             loggedIn = true,
             kmText = formatKm(data.resultKm),
             percentText = formatPercent(data.percent),
+            remainingKm = data.remainingKm?.coerceAtLeast(0.0),
             weeks = weeks ?: placeholderWeeks(todayCst())
         )
         if (weeks != null) {

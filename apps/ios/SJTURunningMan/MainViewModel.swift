@@ -24,6 +24,7 @@ struct SemesterView {
     var loggedIn = false
     var kmText = "--"
     var percentText = "--"
+    var remainingKm: Double?
     var weeks: [CalendarWeek] = []
 }
 
@@ -120,6 +121,7 @@ final class MainViewModel {
             loggedIn: true,
             kmText: formatKm(data.resultKm),
             percentText: formatPercent(data.percent),
+            remainingKm: data.remainingKm.map { max(0.0, $0) },
             weeks: weeks ?? placeholderWeeks(todayCST())
         )
         if weeks != nil {
@@ -133,7 +135,6 @@ final class MainViewModel {
         }
     }
 
-    /// 登录后的第一次学期数据用来按本学期缺口反推「次数 × 单次距离」（与电脑版一致）。
     private func autoAdjustPlan(_ data: SemesterStats) {
         guard let remaining = data.remainingKm else {
             logMsg(.info, "服务器未返回本学期目标或已完成公里数，跑步计划保持不变")
@@ -145,7 +146,7 @@ final class MainViewModel {
         }
         let defaults = RunConfig()
         let untouched = currentConfig.days == defaults.days && currentConfig.distanceKm == defaults.distanceKm
-        if !untouched && lastAppliedPlan != AutoPlan(runs: plan.runs, distanceKm: plan.distanceKm) {
+        if !untouched && lastAppliedPlan != AutoPlan(runs: currentConfig.days, distanceKm: currentConfig.distanceKm) {
             logMsg(.info, "跑步次数 / 单次距离已被手动修改，保持你的设置")
             return
         }

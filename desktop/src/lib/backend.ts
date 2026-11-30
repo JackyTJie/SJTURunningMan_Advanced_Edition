@@ -118,6 +118,7 @@ export interface PlanView {
 export interface StatsPayload {
   km: string;
   percent: string;
+  remainingKm: number | null;
   weeks: CalendarWeek[] | null;
   runDays: number;
   plan: PlanView | null;

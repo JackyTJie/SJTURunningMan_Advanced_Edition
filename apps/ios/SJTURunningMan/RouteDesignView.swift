@@ -185,10 +185,17 @@ struct RouteDesignView: View {
         }
     }
 
+    private static func gcj02ToBd09(lon: Double, lat: Double) -> Coord {
+        let xPi = Double.pi * 3000.0 / 180.0
+        let z = sqrt(lon * lon + lat * lat) + 0.00002 * sin(lat * xPi)
+        let theta = atan2(lat, lon) + 0.000003 * cos(lon * xPi)
+        return Coord(lon: z * cos(theta) + 0.0065, lat: z * sin(theta) + 0.006)
+    }
+
     private func saveRoute() {
         let name = routeName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, waypoints.count >= 2 else { return }
-        let coords = waypoints.map { Coord(lon: $0.coord.longitude, lat: $0.coord.latitude) }
+        let coords = waypoints.map { Self.gcj02ToBd09(lon: $0.coord.longitude, lat: $0.coord.latitude) }
         _ = RouteManager.shared.saveCustomRoute(name: name, coordinates: coords)
         dismiss()
     }

@@ -13,7 +13,7 @@ class RunScheduleTest {
     @Test
     fun contiguousWhenSkippingIsOff() {
         val schedule = buildSchedule(date(2026, 10, 20), 3, false, setOf(date(2026, 10, 19)), null)
-        assertEquals(listOf(date(2026, 10, 20), date(2026, 10, 19), date(2026, 10, 18)), schedule.dates)
+        assertEquals(listOf(date(2026, 10, 18), date(2026, 10, 19), date(2026, 10, 20)), schedule.dates)
         assertTrue(schedule.skipped.isEmpty())
         assertFalse(schedule.truncated)
     }
@@ -22,7 +22,7 @@ class RunScheduleTest {
     fun occupiedDaysMoveToEarlierDates() {
         val occupied = setOf(date(2026, 10, 19), date(2026, 10, 17))
         val schedule = buildSchedule(date(2026, 10, 20), 3, true, occupied, null)
-        assertEquals(listOf(date(2026, 10, 20), date(2026, 10, 18), date(2026, 10, 16)), schedule.dates)
+        assertEquals(listOf(date(2026, 10, 16), date(2026, 10, 18), date(2026, 10, 20)), schedule.dates)
         assertEquals(listOf(date(2026, 10, 19), date(2026, 10, 17)), schedule.skipped)
         assertFalse(schedule.truncated)
     }
@@ -36,7 +36,7 @@ class RunScheduleTest {
             occupied = setOf(date(2026, 10, 19), date(2026, 10, 18)),
             earliest = date(2026, 10, 16),
         )
-        assertEquals(listOf(date(2026, 10, 20), date(2026, 10, 17), date(2026, 10, 16)), schedule.dates)
+        assertEquals(listOf(date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 20)), schedule.dates)
         assertEquals(listOf(date(2026, 10, 19), date(2026, 10, 18)), schedule.skipped)
         assertTrue(schedule.truncated)
     }

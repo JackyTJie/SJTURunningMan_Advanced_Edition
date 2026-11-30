@@ -387,6 +387,7 @@ pub struct PlanView {
 pub struct StatsPayload {
     km: String,
     percent: String,
+    remaining_km: Option<f64>,
     weeks: Option<Vec<CalendarWeekView>>,
     run_days: usize,
     plan: Option<PlanView>,
@@ -1197,9 +1198,16 @@ pub async fn sync_stats(
             notice = Some(message);
         }
     }
+    let remaining_km = match (data.target_km, data.result_km) {
+        (Some(target), Some(done)) if target.is_finite() && done.is_finite() => {
+            Some((target - done).max(0.0))
+        }
+        _ => None,
+    };
     Ok(StatsPayload {
         km: stats::format_km(data.result_km),
         percent: stats::format_percent(data.percent),
+        remaining_km,
         weeks,
         run_days: data.run_days.len(),
         plan,
@@ -1245,9 +1253,16 @@ fn spawn_stats_refresh(app: AppHandle) {
                         }
                     };
                     app_state.stats = Some(data.clone());
+                    let remaining_km = match (data.target_km, data.result_km) {
+                        (Some(target), Some(done)) if target.is_finite() && done.is_finite() => {
+                            Some((target - done).max(0.0))
+                        }
+                        _ => None,
+                    };
                     payload = Some(StatsPayload {
                         km: stats::format_km(data.result_km),
                         percent: stats::format_percent(data.percent),
+                        remaining_km,
                         weeks,
                         run_days: data.run_days.len(),
                         plan: None,
