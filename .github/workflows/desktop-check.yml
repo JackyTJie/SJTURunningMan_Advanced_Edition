@@ -3,7 +3,7 @@ name: Desktop Checks
 on:
   workflow_dispatch:
   push:
-    branches: [main, dev]
+    branches: [dev]
   pull_request:
     branches: [main, dev]
 
@@ -19,22 +19,39 @@ jobs:
     name: Detect desktop changes
     runs-on: ubuntu-24.04
     outputs:
-      run: ${{ steps.decide.outputs.run }}
+      frontend: ${{ steps.decide.outputs.frontend }}
+      rust: ${{ steps.decide.outputs.rust }}
+      scripts: ${{ steps.decide.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
       - uses: dorny/paths-filter@v3
         id: filter
-        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'pull_request' && github.base_ref == 'main')
         with:
           filters: |
-            desktop:
+            frontend:
+              - 'desktop/src/**'
+              - 'desktop/public/**'
+              - 'desktop/e2e/**'
+              - 'desktop/index.html'
+              - 'desktop/package.json'
+              - 'desktop/pnpm-lock.yaml'
+              - 'desktop/tsconfig*.json'
+              - 'desktop/vite.config.*'
+              - '.github/workflows/desktop-check.yml'
+            rust:
               - '.cargo/**'
-              - 'desktop/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'desktop/src-tauri/**'
               - 'assets/**'
               - 'route_planner.html'
               - 'build_windows.ps1'
+              - '.github/workflows/desktop-check.yml'
+              - '.github/workflows/release.yml'
+            scripts:
               - 'scripts/package_desktop.py'
               - 'scripts/test_*.py'
               - '.github/workflows/desktop-check.yml'
@@ -43,54 +60,24 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          MATCHED: ${{ steps.filter.outputs.desktop }}
+          FRONTEND: ${{ steps.filter.outputs.frontend }}
+          RUST: ${{ steps.filter.outputs.rust }}
+          SCRIPTS: ${{ steps.filter.outputs.scripts }}
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$BASE_REF" = "main" ] || [ "$MATCHED" = "true" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || { [ "$EVENT_NAME" = "pull_request" ] && [ "$BASE_REF" = "main" ]; }; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "scripts=true" >> "$GITHUB_OUTPUT"
           else
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "frontend=${FRONTEND:-false}" >> "$GITHUB_OUTPUT"
+            echo "rust=${RUST:-false}" >> "$GITHUB_OUTPUT"
+            echo "scripts=${SCRIPTS:-false}" >> "$GITHUB_OUTPUT"
           fi
 
-  checks:
-    name: Desktop build and tests
+  frontend-checks:
+    name: Desktop frontend and browser checks
     needs: changes
-    if: needs.changes.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev \
-            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev \
-            libsoup-3.0-dev
-      - name: Install frontend dependencies
-        run: pnpm --dir desktop install --frozen-lockfile
-      - name: Build frontend and typecheck
-        run: pnpm --dir desktop build
-      - name: Test packaging layouts
-        run: python3 -m unittest discover -s scripts -p "test_*.py"
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-
-  browser-checks:
-    name: Desktop browser interactions
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -107,8 +94,20 @@ jobs:
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build frontend and typecheck
+        run: pnpm build
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('desktop/pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Playwright Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
       - name: Run mocked IPC interaction checks
         shell: bash
         run: |
@@ -140,24 +139,59 @@ jobs:
             /tmp/sjturunningman-*.png
           if-no-files-found: ignore
 
+  rust-checks:
+    name: Desktop Rust checks
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libxdo-dev libssl-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev \
+            libsoup-3.0-dev
+      - run: mkdir -p desktop/dist
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  scripts-checks:
+    name: Desktop packaging script tests
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s scripts -p "test_*.py"
+
   desktop-gate:
     name: Desktop Gate
-    needs: [changes, checks, browser-checks]
+    needs: [changes, frontend-checks, rust-checks, scripts-checks]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Verify desktop checks
         env:
           CHANGES: ${{ needs.changes.result }}
-          CHECKS: ${{ needs.checks.result }}
-          BROWSER: ${{ needs.browser-checks.result }}
+          FRONTEND: ${{ needs.frontend-checks.result }}
+          RUST: ${{ needs.rust-checks.result }}
+          SCRIPTS: ${{ needs.scripts-checks.result }}
         run: |
           if [ "$CHANGES" != "success" ]; then
             exit 1
           fi
-          if [ "$CHECKS" != "success" ] && [ "$CHECKS" != "skipped" ]; then
-            exit 1
-          fi
-          if [ "$BROWSER" != "success" ] && [ "$BROWSER" != "skipped" ]; then
-            exit 1
-          fi
+          for status in "$FRONTEND" "$RUST" "$SCRIPTS"; do
+            if [ "$status" != "success" ] && [ "$status" != "skipped" ]; then
+              exit 1
+            fi
+          done

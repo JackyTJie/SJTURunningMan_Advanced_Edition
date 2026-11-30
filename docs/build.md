@@ -81,7 +81,7 @@ python3 scripts/package_desktop.py linux --binary target/release/sjturunningman 
 ### CI 检查与发布构建
 
 - `PR Policy`（`.github/workflows/pr-policy.yml`）在所有提向 `dev` / `main` 的 PR 上校验分支流向（常规 PR 必须提向 `dev`，`main` 仅接受 `dev` / `hotfix/*` / `release/*`）、Conventional Commits PR 标题以及单文件 ≤ 5 MB 与禁提文件，汇总为 `PR Policy Gate`。
-- `Desktop Checks`（`.github/workflows/desktop-check.yml`）与 `Android Checks`（`.github/workflows/ci-android.yml`）监听 `main` 与 `dev` 的 `push` / `pull_request` 及手动触发：提向 `dev` 的 PR 按路径过滤运行；`push` 到 `dev` / `main` 以及 `dev -> main` 的集成 PR 强制跑全量检查，并分别输出稳定的 `Desktop Gate` 与 `Android Gate` 状态。
+- `Desktop Checks`（`.github/workflows/desktop-check.yml`）与 `Android Checks`（`.github/workflows/ci-android.yml`）监听 `dev` 的 `push` / `pull_request`、`main` 的 `pull_request` 及手动触发：`dev` 上的 PR 与 `push` 按改动路径精准触发（桌面端进一步拆分为前端、Rust 与打包脚本三路，未改动平台自动跳过）；`dev -> main` 集成 PR 强制跑全量检查，并分别输出稳定的 `Desktop Gate` 与 `Android Gate` 状态。
 
 Windows exe、macOS universal2 DMG、Linux amd64 / arm64 deb 的构建、打包验证与上传由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 在推送 tag 或手动发布时完成。macOS 为 ad-hoc 签名，不包含 Apple Developer ID 或公证。真实 WebView 的 `--ui-smoke-test` 需要图形会话，默认在本地执行，不放进发布流水线。
 
