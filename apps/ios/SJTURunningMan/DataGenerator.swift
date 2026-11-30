@@ -45,7 +45,7 @@ enum DataGenerator {
         let bc = b.distance(c)
         let dot = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc)
         if dot < cos(.pi / 12.0) && dot > -0.98 {
-          let trim = min(radius, min(ab * 0.25, bc * 0.25))
+          let trim = min(radius, min(ab * 0.45, bc * 0.45))
           let pre = b.mix(a, trim / ab)
           let post = b.mix(c, trim / bc)
           for k in 0...8 {
@@ -82,8 +82,23 @@ enum DataGenerator {
     func tangent(_ s: Double, _ dir: Double) -> XY {
       let a = at(s - dir * 0.5)
       let b = at(s + dir * 0.5)
-      let d = max(a.distance(b), 1e-9)
-      return XY(x: (b.x - a.x) / d, y: (b.y - a.y) / d)
+      let d = a.distance(b)
+      if d >= 0.2 {
+        return XY(x: (b.x - a.x) / d, y: (b.y - a.y) / d)
+      }
+      let wrapped = (s.truncatingRemainder(dividingBy: length) + length).truncatingRemainder(
+        dividingBy: length)
+      var lo = 0
+      var hi = cumulative.count
+      while lo < hi {
+        let mid = (lo + hi) / 2
+        if cumulative[mid] <= wrapped { lo = mid + 1 } else { hi = mid }
+      }
+      let i = max(0, min(lo - 1, vertices.count - 2))
+      let p0 = vertices[i]
+      let p1 = vertices[i + 1]
+      let segD = max(p0.distance(p1), 1e-9)
+      return XY(x: dir * (p1.x - p0.x) / segD, y: dir * (p1.y - p0.y) / segD)
     }
   }
   private struct Sample {
@@ -185,26 +200,30 @@ enum DataGenerator {
     let base = clamp(rng.range(2.75, 3.55), low, high)
     let drift = rng.range(-0.04, 0.03)
     let stopGoal = target + rng.range(15.0, 60.0)
+    let wait = rng.unit() < 0.3 ? floor(rng.range(3.0, 11.0)) : 0.0
     let warm = floor(rng.range(3.0, 8.0))
     let cool = floor(rng.range(4.0, 9.0))
+    let coolTarget = rng.range(0.4, 0.85)
     let lane = rng.range(-1.8, 1.8)
     let wave = rng.range(200.0, 400.0)
     let amplitude = rng.range(0.4, 0.8)
-    let alpha = rng.range(0.10, 0.15)
-    let sigma = rng.range(0.12, 0.18)
+    let alpha = rng.range(0.06, 0.10)
+    let sigma = rng.range(0.14, 0.20)
     let cadence = min(rng.range(2.68, 2.95), base / 1.03 - 0.24 * (base - 3.0))
     let lateralSigma = rng.range(0.8, 1.4)
     let forwardSigma = rng.range(0.35, 0.7)
     let skip = rng.range(0.22, 0.33)
     let phase = Int64(floor(rng.range(0.0, 1000.0)))
+    let firstDelay: Int64 = rng.unit() < 0.3 ? Int64(floor(rng.range(150.0, 450.0) + 0.5)) : 0
     let turnCoeff = rng.range(0.12, 0.22)
     let slow = rng.unit() < 0.2
     let slowAt = rng.range(0.4, 0.6) * stopGoal
     let slowFor = floor(rng.range(6.0, 13.0))
+    let slowSpeed = rng.range(1.4, 1.9)
     var slowStarted: Double?
-    var cooling: Double?
+    var cooling: (Double, Double)?
     var s = 0.0
-    var v = 0.5
+    var v = wait > 0.0 ? 0.0 : 0.5
     var steps = 0.0
     var reported = 0
     var cadenceNoise = 0.0
@@ -219,36 +238,61 @@ enum DataGenerator {
       let time = Double(n)
       if slow && slowStarted == nil && s >= slowAt { slowStarted = time }
       if n > 0 {
-        let progress = min(time / warm, 1.0)
-        let ramp = progress * progress * (3.0 - 2.0 * progress)
-        var envelope = 0.5 + (base * (1.0 + drift * min(s / stopGoal, 1.0)) - 0.5) * ramp
-        if let t = slowStarted, time - t < slowFor { envelope = 1.65 }
-        if let t = cooling { envelope = base + (0.6 - base) * min((time - t) / cool, 1.0) }
-        let pos = offset + dir * s
-        let a = path.tangent(pos, dir)
-        let b = path.tangent(pos + dir * 5.0, dir)
-        let angle = acos(clamp(a.x * b.x + a.y * b.y, -1.0, 1.0))
-        let desired = envelope * (1.0 - turnCoeff * min(angle / (.pi / 2.0), 1.0))
-        let old = v
-        v = clamp(v + alpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2)
-        s += (old + v) / 2.0
-        cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal()
-        let freq =
-          v >= 1.8
-          ? clamp(cadence + 0.24 * (v - 3.0) + cadenceNoise, 2.3, 3.3)
-          : v >= 0.4 ? 1.4 + 0.45 * v : 0.0
-        steps += freq
-        if rng.unit() >= 0.08 { reported = Int(floor(steps)) }
+        if time <= wait {
+          v = 0.0
+        } else {
+          let runTime = time - wait
+          if wait > 0.0 && runTime == 1.0 { v = 0.5 }
+          let progress = min(runTime / warm, 1.0)
+          let ramp = progress * progress * (3.0 - 2.0 * progress)
+          var envelope = 0.5 + (base * (1.0 + drift * min(s / stopGoal, 1.0)) - 0.5) * ramp
+          if let t = slowStarted {
+            let elapsed = time - t
+            if elapsed < slowFor {
+              let fade = min(min(elapsed / 2.0, (slowFor - elapsed) / 2.0), 1.0)
+              envelope += (slowSpeed - envelope) * fade
+            }
+          }
+          let stepAlpha: Double
+          if let (t, startV) = cooling {
+            let f = min((time - t) / cool, 1.0)
+            let smoothF = f * f * (3.0 - 2.0 * f)
+            envelope = startV + (coolTarget - startV) * smoothF
+            stepAlpha = 0.35
+          } else {
+            stepAlpha = alpha
+          }
+          let pos = offset + dir * s
+          let a = path.tangent(pos, dir)
+          let b = path.tangent(pos + dir * 5.0, dir)
+          let angle = acos(clamp(a.x * b.x + a.y * b.y, -1.0, 1.0))
+          let desired = envelope * (1.0 - turnCoeff * min(angle / (.pi / 2.0), 1.0))
+          let old = v
+          v = clamp(v + stepAlpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2)
+          s += (old + v) / 2.0
+          cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal()
+          let freq =
+            v >= 1.8
+            ? clamp(cadence + 0.24 * (v - 3.0) + cadenceNoise, 2.3, 3.3)
+            : v >= 0.4 ? 1.4 + 0.45 * v : 0.0
+          steps += freq
+          if rng.unit() >= 0.08 { reported = Int(floor(steps)) }
+        }
       }
       lateral = 0.92 * lateral + lateralSigma * sqrt(1.0 - 0.92 * 0.92) * rng.normal()
-      forward = 0.90 * forward + forwardSigma * sqrt(1.0 - 0.90 * 0.90) * rng.normal()
+      forward = 0.95 * forward + forwardSigma * sqrt(1.0 - 0.95 * 0.95) * rng.normal()
       let pos = offset + dir * s
       let center = path.at(pos)
       let tangent = path.tangent(pos, dir)
+      let wrappedPos = (pos.truncatingRemainder(dividingBy: path.length) + path.length)
+        .truncatingRemainder(dividingBy: path.length)
+      let basisSign = (!closed && wrappedPos >= path.length * 0.5) ? -1.0 : 1.0
+      let bx = tangent.x * basisSign
+      let by = tangent.y * basisSign
       let side = lane + amplitude * sin(2.0 * .pi * s / wave) + lateral
-      let x = center.x - side * tangent.y + forward * tangent.x
-      let y = center.y + side * tangent.x + forward * tangent.y
-      let observation = XY(x: x + 0.12 * rng.normal(), y: y + 0.12 * rng.normal())
+      let x = center.x - side * by + forward * bx
+      let y = center.y + side * bx + forward * by
+      let observation = XY(x: x + 0.08 * rng.normal(), y: y + 0.08 * rng.normal())
       if history.isEmpty { history = [observation, observation] }
       let filtered = XY(
         x: 0.15 * history[0].x + 0.70 * history[1].x + 0.15 * observation.x,
@@ -256,8 +300,10 @@ enum DataGenerator {
       history[0] = history[1]
       history[1] = observation
       if n == next {
-        var jitter: Int64 = 0
-        if n > 0 {
+        let jitter: Int64
+        if n == 0 {
+          jitter = firstDelay
+        } else {
           let scale = rng.unit() < 0.95 ? 7.0 : 28.0
           jitter = Int64(floor(clamp(scale * rng.normal(), -65.0, 65.0) + 0.5))
         }
@@ -269,13 +315,22 @@ enum DataGenerator {
         let state = classify(samples, rules)
         let i = samples.count - 1
         samples[i].state = state
-        if i > 0 && state == 0 { valid += distance(samples[i - 1].p, p) }
-        if cooling == nil && valid >= stopGoal { cooling = time }
-        if let t = cooling, time - t >= cool, v <= 0.9 { break }
-        lastGap = rng.unit() < (lastGap == 2 ? 0.85 * skip : skip) ? 2 : 1
+        if i >= 2 && state == 0 { valid += distance(samples[i - 1].p, p) }
+        if cooling == nil && valid >= stopGoal { cooling = (time, v) }
+        if let (t, _) = cooling, time - t >= cool, v <= 0.9 { break }
+        if n == 0 && firstDelay > 0 {
+          lastGap = 1
+        } else {
+          lastGap = rng.unit() < (lastGap == 2 ? 0.85 * skip : skip) ? 2 : 1
+        }
         next = n + lastGap
       }
       if n == 49_999 { throw GeneratorError.invalid("模拟达到时间上限，无法满足有效距离") }
+    }
+    if samples.count >= 3 && samples[2].state != 0 {
+      let initState = samples[2].state
+      samples[0].state = initState
+      samples[1].state = initState
     }
     var tracks: [[String: Any]] = []
     var from = 0

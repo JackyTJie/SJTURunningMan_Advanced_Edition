@@ -69,7 +69,7 @@ impl Path {
             let dot = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc);
             // A reversal remains on the chosen route and is handled by turn deceleration.
             if dot < (PI / 12.0).cos() && dot > -0.98 {
-                let trim = radius.min(ab * 0.25).min(bc * 0.25);
+                let trim = radius.min(ab * 0.45).min(bc * 0.45);
                 let pre = b.mix(a, trim / ab);
                 let post = b.mix(c, trim / bc);
                 for k in 0..=8 {
@@ -116,10 +116,25 @@ impl Path {
     fn tangent(&self, s: f64, dir: f64) -> XY {
         let a = self.at(s - dir * 0.5);
         let b = self.at(s + dir * 0.5);
-        let d = a.distance(b).max(1e-9);
+        let d = a.distance(b);
+        if d >= 0.2 {
+            return XY {
+                x: (b.x - a.x) / d,
+                y: (b.y - a.y) / d,
+            };
+        }
+        let wrapped = s.rem_euclid(self.length);
+        let i = self
+            .cumulative
+            .partition_point(|v| *v <= wrapped)
+            .saturating_sub(1)
+            .min(self.vertices.len() - 2);
+        let p0 = self.vertices[i];
+        let p1 = self.vertices[i + 1];
+        let seg_d = p0.distance(p1).max(1e-9);
         XY {
-            x: (b.x - a.x) / d,
-            y: (b.y - a.y) / d,
+            x: dir * (p1.x - p0.x) / seg_d,
+            y: dir * (p1.y - p0.y) / seg_d,
         }
     }
 }
@@ -239,26 +254,38 @@ pub(crate) fn generate(
     let base = rng.range(2.75, 3.55).clamp(low, high);
     let drift = rng.range(-0.04, 0.03);
     let stop_goal = target + rng.range(15.0, 60.0);
+    let wait = if rng.unit() < 0.3 {
+        rng.range(3.0, 11.0).floor()
+    } else {
+        0.0
+    };
     let warm = rng.range(3.0, 8.0).floor();
     let cool = rng.range(4.0, 9.0).floor();
+    let cool_target = rng.range(0.4, 0.85);
     let lane = rng.range(-1.8, 1.8);
     let wave = rng.range(200.0, 400.0);
     let amplitude = rng.range(0.4, 0.8);
-    let alpha = rng.range(0.10, 0.15);
-    let sigma = rng.range(0.12, 0.18);
+    let alpha = rng.range(0.06, 0.10);
+    let sigma = rng.range(0.14, 0.20);
     let cadence = rng.range(2.68, 2.95).min(base / 1.03 - 0.24 * (base - 3.0));
     let lateral_sigma = rng.range(0.8, 1.4);
     let forward_sigma = rng.range(0.35, 0.7);
     let skip = rng.range(0.22, 0.33);
     let phase = rng.range(0.0, 1000.0).floor() as i64;
+    let first_delay = if rng.unit() < 0.3 {
+        (rng.range(150.0, 450.0) + 0.5).floor() as i64
+    } else {
+        0
+    };
     let turn_coeff = rng.range(0.12, 0.22);
     let slow = rng.unit() < 0.2;
     let slow_at = rng.range(0.4, 0.6) * stop_goal;
     let slow_for = rng.range(6.0, 13.0).floor();
+    let slow_speed = rng.range(1.4, 1.9);
     let mut slow_started: Option<f64> = None;
-    let mut cooling: Option<f64> = None;
+    let mut cooling: Option<(f64, f64)> = None;
     let mut s = 0.0;
-    let mut v = 0.5;
+    let mut v = if wait > 0.0 { 0.0 } else { 0.5 };
     let mut steps = 0.0;
     let mut reported = 0;
     let mut cadence_noise = 0.0;
@@ -275,48 +302,72 @@ pub(crate) fn generate(
             slow_started = Some(time);
         }
         if n > 0 {
-            let progress = (time / warm).min(1.0);
-            let ramp = progress * progress * (3.0 - 2.0 * progress);
-            let mut envelope = 0.5 + (base * (1.0 + drift * (s / stop_goal).min(1.0)) - 0.5) * ramp;
-            if slow_started.is_some_and(|t| time - t < slow_for) {
-                envelope = 1.65;
-            }
-            if let Some(t) = cooling {
-                let f: f64 = ((time - t) / cool).min(1.0);
-                envelope = base + (0.6 - base) * f;
-            }
-            let pos = offset + dir * s;
-            let a = path.tangent(pos, dir);
-            let b = path.tangent(pos + dir * 5.0, dir);
-            let angle = (a.x * b.x + a.y * b.y).clamp(-1.0, 1.0).acos();
-            let desired = envelope * (1.0 - turn_coeff * (angle / (PI / 2.0)).min(1.0));
-            let old = v;
-            v = (v + alpha * (desired - v) + sigma * rng.normal()).clamp(0.1, 5.2);
-            s += (old + v) / 2.0;
-            cadence_noise = 0.85 * cadence_noise + 0.06 * rng.normal();
-            let freq = if v >= 1.8 {
-                (cadence + 0.24 * (v - 3.0) + cadence_noise).clamp(2.3, 3.3)
-            } else if v >= 0.4 {
-                1.4 + 0.45 * v
+            if time <= wait {
+                v = 0.0;
             } else {
-                0.0
-            };
-            steps += freq;
-            if rng.unit() >= 0.08 {
-                reported = steps.floor() as i64;
+                let run_time = time - wait;
+                if wait > 0.0 && run_time == 1.0 {
+                    v = 0.5;
+                }
+                let progress = (run_time / warm).min(1.0);
+                let ramp = progress * progress * (3.0 - 2.0 * progress);
+                let mut envelope =
+                    0.5 + (base * (1.0 + drift * (s / stop_goal).min(1.0)) - 0.5) * ramp;
+                if let Some(t) = slow_started {
+                    let elapsed = time - t;
+                    if elapsed < slow_for {
+                        let fade = (elapsed / 2.0).min((slow_for - elapsed) / 2.0).min(1.0);
+                        envelope += (slow_speed - envelope) * fade;
+                    }
+                }
+                let step_alpha = if let Some((t, start_v)) = cooling {
+                    let f = ((time - t) / cool).min(1.0);
+                    let smooth_f = f * f * (3.0 - 2.0 * f);
+                    envelope = start_v + (cool_target - start_v) * smooth_f;
+                    0.35
+                } else {
+                    alpha
+                };
+                let pos = offset + dir * s;
+                let a = path.tangent(pos, dir);
+                let b = path.tangent(pos + dir * 5.0, dir);
+                let angle = (a.x * b.x + a.y * b.y).clamp(-1.0, 1.0).acos();
+                let desired = envelope * (1.0 - turn_coeff * (angle / (PI / 2.0)).min(1.0));
+                let old = v;
+                v = (v + step_alpha * (desired - v) + sigma * rng.normal()).clamp(0.1, 5.2);
+                s += (old + v) / 2.0;
+                cadence_noise = 0.85 * cadence_noise + 0.06 * rng.normal();
+                let freq = if v >= 1.8 {
+                    (cadence + 0.24 * (v - 3.0) + cadence_noise).clamp(2.3, 3.3)
+                } else if v >= 0.4 {
+                    1.4 + 0.45 * v
+                } else {
+                    0.0
+                };
+                steps += freq;
+                if rng.unit() >= 0.08 {
+                    reported = steps.floor() as i64;
+                }
             }
         }
         lateral = 0.92 * lateral + lateral_sigma * (1.0_f64 - 0.92 * 0.92).sqrt() * rng.normal();
-        forward = 0.90 * forward + forward_sigma * (1.0_f64 - 0.90 * 0.90).sqrt() * rng.normal();
+        forward = 0.95 * forward + forward_sigma * (1.0_f64 - 0.95 * 0.95).sqrt() * rng.normal();
         let pos = offset + dir * s;
         let center = path.at(pos);
         let tangent = path.tangent(pos, dir);
+        let basis_sign = if !closed && pos.rem_euclid(path.length) >= path.length * 0.5 {
+            -1.0
+        } else {
+            1.0
+        };
+        let bx = tangent.x * basis_sign;
+        let by = tangent.y * basis_sign;
         let side = lane + amplitude * (2.0 * PI * s / wave).sin() + lateral;
-        let x = center.x - side * tangent.y + forward * tangent.x;
-        let y = center.y + side * tangent.x + forward * tangent.y;
+        let x = center.x - side * by + forward * bx;
+        let y = center.y + side * bx + forward * by;
         let raw_observation = XY {
-            x: x + 0.12 * rng.normal(),
-            y: y + 0.12 * rng.normal(),
+            x: x + 0.08 * rng.normal(),
+            y: y + 0.08 * rng.normal(),
         };
         if observation_history.is_empty() {
             observation_history.push(raw_observation);
@@ -336,10 +387,10 @@ pub(crate) fn generate(
         let y = filtered.y;
         if n == next {
             let jitter = if n == 0 {
-                0.0
+                first_delay
             } else {
                 let scale = if rng.unit() < 0.95 { 7.0 } else { 28.0 };
-                (scale * rng.normal()).clamp(-65.0, 65.0).round()
+                ((scale * rng.normal()).clamp(-65.0, 65.0) + 0.5).floor() as i64
             };
             let p = Point {
                 lon: ((origin.lon + x / scale_x) * 1e7).round() / 1e7,
@@ -347,23 +398,25 @@ pub(crate) fn generate(
             };
             samples.push(Sample {
                 p,
-                time: start + phase + n * 1000 + jitter as i64,
+                time: start + phase + n * 1000 + jitter,
                 step: reported,
                 state: 0,
             });
             let state = classify(&samples, min, max);
             let i = samples.len() - 1;
             samples[i].state = state;
-            if i > 0 && state == 0 {
+            if i >= 2 && state == 0 {
                 valid += route::haversine(samples[i - 1].p, p);
             }
             if cooling.is_none() && valid >= stop_goal {
-                cooling = Some(time);
+                cooling = Some((time, v));
             }
-            if cooling.is_some_and(|t| time - t >= cool) && v <= 0.9 {
+            if cooling.is_some_and(|(t, _)| time - t >= cool) && v <= 0.9 {
                 break;
             }
-            last_gap = if rng.unit() < if last_gap == 2 { 0.85 * skip } else { skip } {
+            last_gap = if n == 0 && first_delay > 0 {
+                1
+            } else if rng.unit() < if last_gap == 2 { 0.85 * skip } else { skip } {
                 2
             } else {
                 1
@@ -373,6 +426,11 @@ pub(crate) fn generate(
         if n == 49_999 {
             return Err("模拟达到时间上限，无法满足有效距离".into());
         }
+    }
+    if samples.len() >= 3 && samples[2].state != 0 {
+        let init_state = samples[2].state;
+        samples[0].state = init_state;
+        samples[1].state = init_state;
     }
     let mut tracks = Vec::new();
     let mut from = 0;
@@ -435,6 +493,13 @@ mod tests {
             assert_eq!(t["duration"], duration);
             if t["status"] == "normal" {
                 valid += d;
+                let dt_ms = ps.last().unwrap()["locatetime"].as_i64().unwrap()
+                    - ps[0]["locatetime"].as_i64().unwrap();
+                let seg_pace = dt_ms as f64 / d;
+                assert!(
+                    (180.0..=540.0).contains(&seg_pace),
+                    "normal segment {i} pace {seg_pace:.1} out of [180, 540]"
+                );
             }
             if i < tracks.len() - 1 {
                 total_d += t["distance"].as_f64().unwrap();
@@ -464,15 +529,35 @@ mod tests {
             result.pace,
             (total_t as f64 / ((total_d + 0.01) / 1000.0)).floor() as i64
         );
+        let final_step = unique.last().unwrap()["step"].as_i64().unwrap() as f64;
+        let stride = result.distance / final_step;
+        assert!(
+            (0.95..=1.30).contains(&stride),
+            "stride {stride:.3} out of [0.95, 1.30]"
+        );
+        let (mut cos_sum, mut sin_sum) = (0.0, 0.0);
+        for p in &unique {
+            let angle = (p["locatetime"].as_i64().unwrap().rem_euclid(1000) as f64) * 2.0 * PI
+                / 1000.0;
+            cos_sum += angle.cos();
+            sin_sum += angle.sin();
+        }
+        let r = (cos_sum / unique.len() as f64)
+            .hypot(sin_sum / unique.len() as f64)
+            .clamp(1e-300, 1.0);
+        let phase_sd = (-2.0 * r.ln()).sqrt() * 1000.0 / (2.0 * PI);
+        assert!(phase_sd < 20.0, "phase circular sd {phase_sd:.2}ms >= 20ms");
         let mut short = 0;
         let mut long = 0;
-        for pair in unique.windows(2) {
+        for (idx, pair) in unique.windows(2).enumerate() {
             let dt =
                 pair[1]["locatetime"].as_i64().unwrap() - pair[0]["locatetime"].as_i64().unwrap();
-            if (870..=1130).contains(&dt) {
+            if idx == 0 && (450..=900).contains(&dt) {
+                short += 1;
+            } else if (870..=1130).contains(&dt) {
                 short += 1;
             } else {
-                assert!((1870..=2130).contains(&dt));
+                assert!((1870..=2130).contains(&dt), "unexpected dt {dt} at {idx}");
                 long += 1;
             }
             assert!(pair[1]["step"].as_i64().unwrap() >= pair[0]["step"].as_i64().unwrap());

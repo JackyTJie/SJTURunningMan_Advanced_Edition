@@ -539,11 +539,19 @@ impl Session {
                 .send(),
         );
         check_cancel()?;
+        let mut rng = rand::rng();
+        let lon = 121.4368 + rand::Rng::random_range(&mut rng, -0.0025..=0.0025);
+        let lat = 31.0276 + rand::Rng::random_range(&mut rng, -0.0025..=0.0025);
+        let location = format!(
+            "{},{}",
+            format!("{lon:.7}").trim_end_matches('0').trim_end_matches('.'),
+            format!("{lat:.7}").trim_end_matches('0').trim_end_matches('.')
+        );
         let rules: Value = checked(
             self.client
                 .get(format!("{}/api/running/point-rule", self.base))
                 .header("Authorization", &token)
-                .query(&[("location", "121.44293800000000,31.03159900000000")])
+                .query(&[("location", location.as_str())])
                 .send(),
         )?
         .json()

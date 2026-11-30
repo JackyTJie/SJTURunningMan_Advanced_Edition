@@ -126,7 +126,13 @@ class DataGeneratorTest {
             assertEquals(track["counts"], points.size)
             if (previous != null) assertEquals(previous, points.first())
             previous = points.last()
-            if (track["status"] == "normal") validDistance += (track["distance"] as Double) - 0.01
+            if (track["status"] == "normal") {
+                val segD = (track["distance"] as Double) - 0.01
+                validDistance += segD
+                val dtMs = (points.last()["locatetime"] as Long) - (points.first()["locatetime"] as Long)
+                val segPace = dtMs / segD
+                assertTrue("normal 段配速 $segPace 应在 [180, 540] 内", segPace in 180.0..540.0)
+            }
             assertTrue(track["tstate"] is Int)
             assertTrue(!track.containsKey("stime") && !track.containsKey("etime"))
             assertTrue(track["status"] in listOf("normal", "invalid", "stop"))

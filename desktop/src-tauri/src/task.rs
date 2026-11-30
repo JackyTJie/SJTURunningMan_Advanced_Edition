@@ -200,7 +200,7 @@ pub fn run(
             break;
         }
         let date = *date;
-        let offset = rand::rng().random_range(-10..=10) * 60 + rand::rng().random_range(-30..=30);
+        let offset = rand::rng().random_range(-25..=25) * 60 + rand::rng().random_range(-30..=30);
         let start = Local
             .from_local_datetime(&(date.and_time(config.time) + Duration::seconds(offset)))
             .single()

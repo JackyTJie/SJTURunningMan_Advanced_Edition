@@ -42,7 +42,7 @@ object DataGenerator {
                 val ab = a.distance(b); val bc = b.distance(c)
                 val dot = ((b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y))/(ab*bc)
                 if (dot < cos(PI/12.0) && dot > -0.98) {
-                    val trim = min(radius, min(ab*0.25, bc*0.25))
+                    val trim = min(radius, min(ab*0.45, bc*0.45))
                     val pre = b.mix(a, trim/ab); val post = b.mix(c, trim/bc)
                     for (k in 0..8) { val f=k/8.0; rounded.add(pre.mix(b,f).mix(b.mix(post,f),f)) }
                 } else rounded.add(b)
@@ -64,8 +64,14 @@ object DataGenerator {
             return vertices[i].mix(vertices[i+1],(s-cumulative[i])/(cumulative[i+1]-cumulative[i]))
         }
         fun tangent(s: Double, dir: Double): XY {
-            val a=at(s-dir*0.5); val b=at(s+dir*0.5); val d=max(a.distance(b),1e-9)
-            return XY((b.x-a.x)/d,(b.y-a.y)/d)
+            val a=at(s-dir*0.5); val b=at(s+dir*0.5); val d=a.distance(b)
+            if (d>=0.2) return XY((b.x-a.x)/d,(b.y-a.y)/d)
+            val wrapped=((s%length)+length)%length
+            var lo=0; var hi=cumulative.size
+            while (lo<hi) { val mid=(lo+hi)/2; if (cumulative[mid]<=wrapped) lo=mid+1 else hi=mid }
+            val i=(lo-1).coerceIn(0,vertices.size-2)
+            val p0=vertices[i]; val p1=vertices[i+1]; val segD=max(p0.distance(p1),1e-9)
+            return XY(dir*(p1.x-p0.x)/segD,dir*(p1.y-p0.y)/segD)
         }
     }
     private data class Sample(val p: LngLat, val time: Long, val step: Int, var state: Int = 0)
@@ -122,55 +128,68 @@ object DataGenerator {
         val offset=if (closed) rng.range(0.0,path.length) else rng.range(0.0,min(25.0,path.length/4.0))
         val dir=if (closed&&rng.unit()<0.5) -1.0 else 1.0
         val base=rng.range(2.75,3.55).coerceIn(low,high); val drift=rng.range(-0.04,0.03)
-        val stopGoal=target+rng.range(15.0,60.0); val warm=floor(rng.range(3.0,8.0)); val cool=floor(rng.range(4.0,9.0))
+        val stopGoal=target+rng.range(15.0,60.0)
+        val wait=if (rng.unit()<0.3) floor(rng.range(3.0,11.0)) else 0.0
+        val warm=floor(rng.range(3.0,8.0)); val cool=floor(rng.range(4.0,9.0)); val coolTarget=rng.range(0.4,0.85)
         val lane=rng.range(-1.8,1.8); val wave=rng.range(200.0,400.0); val amplitude=rng.range(0.4,0.8)
-        val alpha=rng.range(0.10,0.15); val sigma=rng.range(0.12,0.18); val cadence=min(rng.range(2.68,2.95),base/1.03-0.24*(base-3.0))
+        val alpha=rng.range(0.06,0.10); val sigma=rng.range(0.14,0.20); val cadence=min(rng.range(2.68,2.95),base/1.03-0.24*(base-3.0))
         val lateralSigma=rng.range(0.8,1.4); val forwardSigma=rng.range(0.35,0.7)
         val skip=rng.range(0.22,0.33); val phase=floor(rng.range(0.0,1000.0)).toLong()
+        val firstDelay=if (rng.unit()<0.3) floor(rng.range(150.0,450.0)+0.5).toLong() else 0L
         val turnCoeff=rng.range(0.12,0.22); val slow=rng.unit()<0.2; val slowAt=rng.range(0.4,0.6)*stopGoal
-        val slowFor=floor(rng.range(6.0,13.0))
-        var slowStarted: Double?=null; var cooling: Double?=null
-        var s=0.0; var v=0.5; var steps=0.0; var reported=0; var cadenceNoise=0.0; var lateral=0.0; var forward=0.0
+        val slowFor=floor(rng.range(6.0,13.0)); val slowSpeed=rng.range(1.4,1.9)
+        var slowStarted: Double?=null; var cooling: Pair<Double,Double>?=null
+        var s=0.0; var v=if (wait>0.0) 0.0 else 0.5; var steps=0.0; var reported=0; var cadenceNoise=0.0; var lateral=0.0; var forward=0.0
         val history=mutableListOf<XY>()
         val samples=mutableListOf<Sample>(); var valid=0.0; var next=0; var lastGap=1
         for (n in 0 until 50_000) {
             val time=n.toDouble()
             if (slow&&slowStarted==null&&s>=slowAt) slowStarted=time
             if (n>0) {
-                val progress=min(time/warm,1.0); val ramp=progress*progress*(3.0-2.0*progress)
-                var envelope=0.5+(base*(1.0+drift*min(s/stopGoal,1.0))-0.5)*ramp
-                if (slowStarted?.let {time-it<slowFor}==true) envelope=1.65
-                cooling?.let {envelope=base+(0.6-base)*min((time-it)/cool,1.0)}
-                val pos=offset+dir*s; val a=path.tangent(pos,dir); val b=path.tangent(pos+dir*5.0,dir)
-                val angle=acos((a.x*b.x+a.y*b.y).coerceIn(-1.0,1.0))
-                val desired=envelope*(1.0-turnCoeff*min(angle/(PI/2.0),1.0))
-                val old=v; v=(v+alpha*(desired-v)+sigma*rng.normal()).coerceIn(0.1,5.2); s+=(old+v)/2.0
-                cadenceNoise=0.85*cadenceNoise+0.06*rng.normal()
-                val freq=if (v>=1.8) (cadence+0.24*(v-3.0)+cadenceNoise).coerceIn(2.3,3.3) else if (v>=0.4) 1.4+0.45*v else 0.0
-                steps+=freq; if (rng.unit()>=0.08) reported=floor(steps).toInt()
+                if (time<=wait) {
+                    v=0.0
+                } else {
+                    val runTime=time-wait
+                    if (wait>0.0&&runTime==1.0) v=0.5
+                    val progress=min(runTime/warm,1.0); val ramp=progress*progress*(3.0-2.0*progress)
+                    var envelope=0.5+(base*(1.0+drift*min(s/stopGoal,1.0))-0.5)*ramp
+                    slowStarted?.let { t -> val elapsed=time-t; if (elapsed<slowFor) { val fade=min(min(elapsed/2.0,(slowFor-elapsed)/2.0),1.0); envelope+=(slowSpeed-envelope)*fade } }
+                    val stepAlpha=if (cooling!=null) { val (t,startV)=cooling!!; val f=min((time-t)/cool,1.0); val smoothF=f*f*(3.0-2.0*f); envelope=startV+(coolTarget-startV)*smoothF; 0.35 } else alpha
+                    val pos=offset+dir*s; val a=path.tangent(pos,dir); val b=path.tangent(pos+dir*5.0,dir)
+                    val angle=acos((a.x*b.x+a.y*b.y).coerceIn(-1.0,1.0))
+                    val desired=envelope*(1.0-turnCoeff*min(angle/(PI/2.0),1.0))
+                    val old=v; v=(v+stepAlpha*(desired-v)+sigma*rng.normal()).coerceIn(0.1,5.2); s+=(old+v)/2.0
+                    cadenceNoise=0.85*cadenceNoise+0.06*rng.normal()
+                    val freq=if (v>=1.8) (cadence+0.24*(v-3.0)+cadenceNoise).coerceIn(2.3,3.3) else if (v>=0.4) 1.4+0.45*v else 0.0
+                    steps+=freq; if (rng.unit()>=0.08) reported=floor(steps).toInt()
+                }
             }
             lateral=0.92*lateral+lateralSigma*sqrt(1.0-0.92*0.92)*rng.normal()
-            forward=0.90*forward+forwardSigma*sqrt(1.0-0.90*0.90)*rng.normal()
+            forward=0.95*forward+forwardSigma*sqrt(1.0-0.95*0.95)*rng.normal()
             val pos=offset+dir*s; val center=path.at(pos); val tangent=path.tangent(pos,dir)
+            val wrappedPos=((pos%path.length)+path.length)%path.length
+            val basisSign=if (!closed&&wrappedPos>=path.length*0.5) -1.0 else 1.0
+            val bx=tangent.x*basisSign; val by=tangent.y*basisSign
             val side=lane+amplitude*sin(2.0*PI*s/wave)+lateral
-            val x=center.x-side*tangent.y+forward*tangent.x; val y=center.y+side*tangent.x+forward*tangent.y
-            val observation=XY(x+0.12*rng.normal(),y+0.12*rng.normal())
+            val x=center.x-side*by+forward*bx; val y=center.y+side*bx+forward*by
+            val observation=XY(x+0.08*rng.normal(),y+0.08*rng.normal())
             if (history.isEmpty()) { history.add(observation); history.add(observation) }
             val filtered=XY(0.15*history[0].x+0.70*history[1].x+0.15*observation.x,
                 0.15*history[0].y+0.70*history[1].y+0.15*observation.y)
             history[0]=history[1]; history[1]=observation
             if (n==next) {
-                val jitter=if (n==0) 0L else { val scale=if (rng.unit()<0.95) 7.0 else 28.0; floor((scale*rng.normal()).coerceIn(-65.0,65.0)+0.5).toLong() }
+                val jitter=if (n==0) firstDelay else { val scale=if (rng.unit()<0.95) 7.0 else 28.0; floor((scale*rng.normal()).coerceIn(-65.0,65.0)+0.5).toLong() }
                 val p=(floor((origin.first+filtered.x/scaleX)*1e7+0.5)/1e7) to (floor((origin.second+filtered.y/scaleY)*1e7+0.5)/1e7)
                 samples.add(Sample(p,startTimeMs+phase+n*1000L+jitter,reported))
                 val state=classify(samples,rules); val i=samples.lastIndex; samples[i].state=state
-                if (i>0&&state==0) valid+=distance(samples[i-1].p,p)
-                if (cooling==null&&valid>=stopGoal) cooling=time
-                if (cooling?.let {time-it>=cool}==true && v<=0.9) break
-                lastGap=if (rng.unit()<(if (lastGap==2) 0.85*skip else skip)) 2 else 1; next=n+lastGap
+                if (i>=2&&state==0) valid+=distance(samples[i-1].p,p)
+                if (cooling==null&&valid>=stopGoal) cooling=time to v
+                if (cooling?.let {time-it.first>=cool}==true && v<=0.9) break
+                lastGap=if (n==0&&firstDelay>0L) 1 else if (rng.unit()<(if (lastGap==2) 0.85*skip else skip)) 2 else 1; next=n+lastGap
             }
             check(n!=49_999) { "模拟达到时间上限，无法满足有效距离" }
         }
+        if (samples.size>=3&&samples[2].state!=0) { val initState=samples[2].state; samples[0].state=initState; samples[1].state=initState }
         val tracks=mutableListOf<Map<String,Any>>(); var from=0; var state=samples[1].state
         for (i in 2 until samples.size) { if (samples[i].state!=state) {
             tracks.add(track(samples.subList(from,i),state)); from=i-1; state=samples[i].state

@@ -36,7 +36,7 @@ class MotionPath {
             const bc = b.distance(c);
             const dot = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc);
             if (dot < Math.cos(Math.PI / 12) && dot > -0.98) {
-                const trim = Math.min(radius, ab * 0.25, bc * 0.25);
+                const trim = Math.min(radius, ab * 0.45, bc * 0.45);
                 const pre = b.mix(a, trim / ab);
                 const post = b.mix(c, trim / bc);
                 for (let k = 0; k <= 8; k++) {
@@ -85,8 +85,27 @@ class MotionPath {
     tangent(s: number, dir: number): XY {
         const a = this.at(s - dir * 0.5);
         const b = this.at(s + dir * 0.5);
-        const d = Math.max(a.distance(b), 1e-9);
-        return new XY((b.x - a.x) / d, (b.y - a.y) / d);
+        const d = a.distance(b);
+        if (d >= 0.2) {
+            return new XY((b.x - a.x) / d, (b.y - a.y) / d);
+        }
+        const wrapped = ((s % this.length) + this.length) % this.length;
+        let lo = 0;
+        let hi = this.cumulative.length;
+        while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (this.cumulative[mid] <= wrapped) {
+                lo = mid + 1;
+            }
+            else {
+                hi = mid;
+            }
+        }
+        const i = Math.max(0, Math.min(lo - 1, this.vertices.length - 2));
+        const p0 = this.vertices[i];
+        const p1 = this.vertices[i + 1];
+        const segD = Math.max(p0.distance(p1), 1e-9);
+        return new XY(dir * (p1.x - p0.x) / segD, dir * (p1.y - p0.y) / segD);
     }
 }
 class Sample {
@@ -204,26 +223,31 @@ export class DataGenerator {
         const base = DataGenerator.clamp(rng.range(2.75, 3.55), low, high);
         const drift = rng.range(-0.04, 0.03);
         const stopGoal = target + rng.range(15, 60);
+        const wait = rng.unit() < 0.3 ? Math.floor(rng.range(3, 11)) : 0;
         const warm = Math.floor(rng.range(3, 8));
         const cool = Math.floor(rng.range(4, 9));
+        const coolTarget = rng.range(0.4, 0.85);
         const lane = rng.range(-1.8, 1.8);
         const wave = rng.range(200, 400);
         const amplitude = rng.range(0.4, 0.8);
-        const alpha = rng.range(0.10, 0.15);
-        const sigma = rng.range(0.12, 0.18);
+        const alpha = rng.range(0.06, 0.10);
+        const sigma = rng.range(0.14, 0.20);
         const cadence = Math.min(rng.range(2.68, 2.95), base / 1.03 - 0.24 * (base - 3.0));
         const lateralSigma = rng.range(0.8, 1.4);
         const forwardSigma = rng.range(0.35, 0.7);
         const skip = rng.range(0.22, 0.33);
         const phase = Math.floor(rng.range(0, 1000));
+        const firstDelay = rng.unit() < 0.3 ? Math.floor(rng.range(150, 450) + 0.5) : 0;
         const turnCoeff = rng.range(0.12, 0.22);
         const slow = rng.unit() < 0.2;
         const slowAt = rng.range(0.4, 0.6) * stopGoal;
         const slowFor = Math.floor(rng.range(6, 13));
+        const slowSpeed = rng.range(1.4, 1.9);
         let slowStarted = -1;
         let cooling = -1;
+        let coolStartV = 0;
         let s = 0;
-        let v = 0.5;
+        let v = wait > 0 ? 0 : 0.5;
         let steps = 0;
         let reported = 0;
         let cadenceNoise = 0;
@@ -240,39 +264,58 @@ export class DataGenerator {
                 slowStarted = time;
             }
             if (n > 0) {
-                const progress = Math.min(time / warm, 1);
-                const ramp = progress * progress * (3 - 2 * progress);
-                let envelope = 0.5 + (base * (1 + drift * Math.min(s / stopGoal, 1)) - 0.5) * ramp;
-                if (slowStarted >= 0 && time - slowStarted < slowFor) {
-                    envelope = 1.65;
+                if (time <= wait) {
+                    v = 0;
                 }
-                if (cooling >= 0) {
-                    envelope = base + (0.6 - base) * Math.min((time - cooling) / cool, 1);
-                }
-                const pos = offset + dir * s;
-                const a = path.tangent(pos, dir);
-                const b = path.tangent(pos + dir * 5, dir);
-                const angle = Math.acos(DataGenerator.clamp(a.x * b.x + a.y * b.y, -1, 1));
-                const desired = envelope * (1 - turnCoeff * Math.min(angle / (Math.PI / 2), 1));
-                const old = v;
-                v = DataGenerator.clamp(v + alpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2);
-                s += (old + v) / 2;
-                cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal();
-                const freq = v >= 1.8 ? DataGenerator.clamp(cadence + 0.24 * (v - 3) + cadenceNoise, 2.3, 3.3) : v >= 0.4 ? 1.4 + 0.45 * v : 0;
-                steps += freq;
-                if (rng.unit() >= 0.08) {
-                    reported = Math.floor(steps);
+                else {
+                    const runTime = time - wait;
+                    if (wait > 0 && runTime === 1) {
+                        v = 0.5;
+                    }
+                    const progress = Math.min(runTime / warm, 1);
+                    const ramp = progress * progress * (3 - 2 * progress);
+                    let envelope = 0.5 + (base * (1 + drift * Math.min(s / stopGoal, 1)) - 0.5) * ramp;
+                    if (slowStarted >= 0 && time - slowStarted < slowFor) {
+                        const elapsed = time - slowStarted;
+                        const fade = Math.min(Math.min(elapsed / 2, (slowFor - elapsed) / 2), 1);
+                        envelope += (slowSpeed - envelope) * fade;
+                    }
+                    let stepAlpha = alpha;
+                    if (cooling >= 0) {
+                        const f = Math.min((time - cooling) / cool, 1);
+                        const smoothF = f * f * (3 - 2 * f);
+                        envelope = coolStartV + (coolTarget - coolStartV) * smoothF;
+                        stepAlpha = 0.35;
+                    }
+                    const pos = offset + dir * s;
+                    const a = path.tangent(pos, dir);
+                    const b = path.tangent(pos + dir * 5, dir);
+                    const angle = Math.acos(DataGenerator.clamp(a.x * b.x + a.y * b.y, -1, 1));
+                    const desired = envelope * (1 - turnCoeff * Math.min(angle / (Math.PI / 2), 1));
+                    const old = v;
+                    v = DataGenerator.clamp(v + stepAlpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2);
+                    s += (old + v) / 2;
+                    cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal();
+                    const freq = v >= 1.8 ? DataGenerator.clamp(cadence + 0.24 * (v - 3) + cadenceNoise, 2.3, 3.3) : v >= 0.4 ? 1.4 + 0.45 * v : 0;
+                    steps += freq;
+                    if (rng.unit() >= 0.08) {
+                        reported = Math.floor(steps);
+                    }
                 }
             }
             lateral = 0.92 * lateral + lateralSigma * Math.sqrt(1 - 0.92 * 0.92) * rng.normal();
-            forward = 0.90 * forward + forwardSigma * Math.sqrt(1 - 0.90 * 0.90) * rng.normal();
+            forward = 0.95 * forward + forwardSigma * Math.sqrt(1 - 0.95 * 0.95) * rng.normal();
             const pos = offset + dir * s;
             const center = path.at(pos);
             const tangent = path.tangent(pos, dir);
+            const wrappedPos = ((pos % path.length) + path.length) % path.length;
+            const basisSign = (!closed && wrappedPos >= path.length * 0.5) ? -1 : 1;
+            const bx = tangent.x * basisSign;
+            const by = tangent.y * basisSign;
             const side = lane + amplitude * Math.sin(2 * Math.PI * s / wave) + lateral;
-            const x = center.x - side * tangent.y + forward * tangent.x;
-            const y = center.y + side * tangent.x + forward * tangent.y;
-            const observation = new XY(x + 0.12 * rng.normal(), y + 0.12 * rng.normal());
+            const x = center.x - side * by + forward * bx;
+            const y = center.y + side * bx + forward * by;
+            const observation = new XY(x + 0.08 * rng.normal(), y + 0.08 * rng.normal());
             if (history.length === 0) {
                 history.push(observation);
                 history.push(observation);
@@ -282,7 +325,10 @@ export class DataGenerator {
             history[1] = observation;
             if (n === next) {
                 let jitter = 0;
-                if (n > 0) {
+                if (n === 0) {
+                    jitter = firstDelay;
+                }
+                else {
                     const scale = rng.unit() < 0.95 ? 7 : 28;
                     jitter = Math.floor(DataGenerator.clamp(scale * rng.normal(), -65, 65) + 0.5);
                 }
@@ -291,21 +337,27 @@ export class DataGenerator {
                 const state = DataGenerator.classify(samples, rules);
                 const i = samples.length - 1;
                 samples[i].state = state;
-                if (i > 0 && state === 0) {
+                if (i >= 2 && state === 0) {
                     valid += DataGenerator.distance(samples[i - 1].p, p);
                 }
                 if (cooling < 0 && valid >= stopGoal) {
                     cooling = time;
+                    coolStartV = v;
                 }
                 if (cooling >= 0 && time - cooling >= cool && v <= 0.9) {
                     break;
                 }
-                lastGap = rng.unit() < (lastGap === 2 ? 0.85 * skip : skip) ? 2 : 1;
+                lastGap = (n === 0 && firstDelay > 0) ? 1 : rng.unit() < (lastGap === 2 ? 0.85 * skip : skip) ? 2 : 1;
                 next = n + lastGap;
             }
             if (n === 49999) {
                 throw new Error('模拟达到时间上限，无法满足有效距离');
             }
+        }
+        if (samples.length >= 3 && samples[2].state !== 0) {
+            const initState = samples[2].state;
+            samples[0].state = initState;
+            samples[1].state = initState;
         }
         const tracks: Track[] = [];
         let from = 0;
