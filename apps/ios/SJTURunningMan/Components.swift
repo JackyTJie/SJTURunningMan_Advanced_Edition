@@ -899,9 +899,13 @@ struct AboutPanel: View {
                     StatusPill(text: "v\(AppConfig.versionName)", color: AppTheme.primary)
                     Spacer(minLength: 0)
                 }
-                Text("iOS 客户端 · Swift 与 SwiftUI")
+                Text("iOS · Swift · SwiftUI · Liquid Glass")
                     .font(.caption)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
+                Text("面向上海交通大学校园跑的研究与学习工具。离线生成并预览轨迹，登录后按计划上传。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
                 SectionDivider()
                 Text(AppConfig.creditsText)
                     .font(.caption)
@@ -928,18 +932,26 @@ struct AboutPanel: View {
                     }
                     Spacer(minLength: 0)
                 }
+                Text("检查更新只读取 GitHub Releases，不会自动下载或安装。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
                 SectionDivider()
                 HStack(spacing: 8) {
-                    linkButton("仓库", "chevron.left.forwardslash.chevron.right", AppConfig.githubRepoURL)
-                    linkButton("水源", "arrow.up.right.square", AppConfig.shuiyuanTopicURL)
+                    linkButton("GitHub", "chevron.left.forwardslash.chevron.right", AppConfig.githubRepoURL)
+                    linkButton("水源社区", "arrow.up.right.square", AppConfig.shuiyuanTopicURL)
                     if case .updateAvailable(_, let latest) = result {
                         linkButton("下载", "arrow.down.circle", latest.url)
                     }
                 }
             }
 
-            SectionCard(title: "使用说明", icon: "text.document") {
-                Text(AppConfig.disclaimerText)
+            SectionCard(title: "使用须知与隐私", icon: "text.document") {
+                Text(
+                    "• 请遵守学校规定，不得将本软件用于伪造运动数据或规避体育锻炼要求。\n" +
+                    "• 开始任务前先预览实际轨迹，确认距离、起终点与路线连续性。\n" +
+                    "• 路线预览与自定义路线规划均使用 OpenStreetMap 在线底图；内置路线不可删除。\n" +
+                    "• 账号、密码与会话凭据仅在本地使用或保存在内存中，不会上传至第三方服务器。"
+                )
                     .font(.caption)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
@@ -957,7 +969,7 @@ struct AboutPanel: View {
         case .upToDate(_, let latestTag): return "已是最新版本 \(latestTag)"
         case .updateAvailable(_, let latest): return "发现新版本 \(latest.tag)"
         case .failed(let reason): return "检查更新失败：\(reason)"
-        case .none: return "尚未检查更新。"
+        case .none: return "按需检查更新，启动时不请求网络。"
         }
     }
 

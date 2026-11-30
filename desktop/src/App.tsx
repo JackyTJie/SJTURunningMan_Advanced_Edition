@@ -99,6 +99,7 @@ export function App() {
   const [date, setDate] = useState('');
   const [time, setTime] = useState('08:00:00');
   const [skipExisting, setSkipExisting] = useState(true);
+  const [smartFit, setSmartFit] = useState(false);
   const [routes, setRoutes] = useState<RouteView[]>([]);
   const [routeName, setRouteName] = useState('default');
   const [route, setRoute] = useState<RouteDetail | null>(null);
@@ -129,8 +130,8 @@ export function App() {
   const autoPreviewTimer = useRef<number | null>(null);
   const distanceTouched = useRef(false);
   const lastDistance = useRef(distance);
-  const planRef = useRef({ runs, distance, date, time, route: routeName, skipExisting });
-  planRef.current = { runs, distance, date, time, route: routeName, skipExisting };
+  const planRef = useRef({ runs, distance, date, time, route: routeName, skipExisting, smartFit });
+  planRef.current = { runs, distance, date, time, route: routeName, skipExisting, smartFit };
   const routeRef = useRef(route);
   routeRef.current = route;
   const loginRef = useRef(login);
@@ -229,6 +230,7 @@ export function App() {
         setDate(data.date);
         setTime(data.settings.time);
         setSkipExisting(data.settings.skipExisting);
+        setSmartFit(data.settings.smartFit ?? false);
         setRoutes(data.routes);
         setRouteName(data.selected.name);
         setRoute(data.selected);
@@ -249,11 +251,11 @@ export function App() {
     if (!boot) return;
     const timer = window.setTimeout(() => {
       backend
-        .saveSettings({ dark, runs, distance, time, route: routeName, skipExisting })
+        .saveSettings({ dark, runs, distance, time, route: routeName, skipExisting, smartFit })
         .catch((error) => appendLog(`保存设置失败：${errorMessage(error)}`));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [boot, dark, runs, distance, time, skipExisting, routeName, appendLog]);
+  }, [boot, dark, runs, distance, time, skipExisting, smartFit, routeName, appendLog]);
 
   const applyStats = useCallback(
     (payload: StatsPayload) => {
@@ -586,6 +588,7 @@ export function App() {
         date: plan.date,
         time: plan.time,
         route: plan.route,
+        smartFit: plan.smartFit,
       });
     }, 250);
   }, [distance, autoPreview]);
@@ -594,8 +597,26 @@ export function App() {
     if (autoPreviewTimer.current !== null) window.clearTimeout(autoPreviewTimer.current);
   }, []);
 
+  const handleSmartFitChange = useCallback(
+    (value: boolean) => {
+      setSmartFit(value);
+      resetPreview();
+      if (taskBusyRef.current || !routeRef.current) return;
+      const plan = planRef.current;
+      void autoPreview({
+        runs: plan.runs,
+        distance: plan.distance,
+        date: plan.date,
+        time: plan.time,
+        route: plan.route,
+        smartFit: value,
+      });
+    },
+    [resetPreview, autoPreview],
+  );
+
   const openMap = useCallback(async (): Promise<PreviewMapResult | null> => {
-    const request: PreviewRequest = { runs, distance, date, time, route: routeName };
+    const request: PreviewRequest = { runs, distance, date, time, route: routeName, smartFit };
     setNetworkBusy(true);
     try {
       // 打开地图是普通浏览动作，不弹顶部提示；需要说明的情况由卡片内联显示。
@@ -606,7 +627,7 @@ export function App() {
     } finally {
       setNetworkBusy(false);
     }
-  }, [runs, distance, date, time, routeName, notify]);
+  }, [runs, distance, date, time, routeName, smartFit, notify]);
 
   const openPlanner = useCallback(async () => {
     setNetworkBusy(true);
@@ -815,7 +836,8 @@ export function App() {
         previewInputs.distance !== distance ||
         previewInputs.date !== date ||
         previewInputs.time !== time ||
-        previewInputs.route !== routeName),
+        previewInputs.route !== routeName ||
+        previewInputs.smartFit !== smartFit),
   );
   const busy = task.busy || networkBusy || login.loading;
   const modalOpen = consentOpen || login.open || confirm !== null;
@@ -870,7 +892,8 @@ export function App() {
                 preview={preview}
                 stale={Boolean(preview && previewInputs && (
                   previewInputs.runs !== runs || previewInputs.date !== date ||
-                  previewInputs.time !== time || previewInputs.route !== routeName
+                  previewInputs.time !== time || previewInputs.route !== routeName ||
+                  previewInputs.smartFit !== smartFit
                 ))}
                 busy={task.busy || networkBusy}
                 onOpenMap={openMap}
@@ -882,6 +905,8 @@ export function App() {
                 routes={routes}
                 route={route}
                 routeName={routeName}
+                smartFit={smartFit}
+                onSmartFitChange={handleSmartFitChange}
                 preview={preview}
                 stale={stale}
                 busy={task.busy || networkBusy}

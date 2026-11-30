@@ -24,6 +24,7 @@ export interface SettingsView {
   time: string;
   route: string;
   skipExisting: boolean;
+  smartFit: boolean;
 }
 
 export interface RouteView {
@@ -154,6 +155,7 @@ export interface PreviewRequest {
   date: string;
   time: string;
   route: string;
+  smartFit: boolean;
 }
 
 export interface SettingsInput {
@@ -163,6 +165,7 @@ export interface SettingsInput {
   time: string;
   route: string;
   skipExisting: boolean;
+  smartFit: boolean;
 }
 
 export interface TaskRequest extends PreviewRequest {

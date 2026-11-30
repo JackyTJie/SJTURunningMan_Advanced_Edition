@@ -5,6 +5,7 @@ use std::{
 };
 
 pub const DEFAULT_ROUTE: &str = include_str!("../../../assets/Routes/default.txt");
+pub const SOUTH_STADIUM_ROUTE: &str = include_str!("../../../assets/Routes/south_stadium.txt");
 pub const MAX_ROUTE_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -62,11 +63,18 @@ pub fn read(path: &Path) -> Result<Vec<Point>, String> {
 ///
 /// 单个损坏的 txt 不能让整个列表消失 —— 那会让用户在启动时丢掉所有导入路线。
 pub fn list(dir: &Path) -> Result<(Vec<Route>, Vec<String>), String> {
-    let mut routes = vec![Route {
-        name: "default".into(),
-        path: None,
-        points: parse(DEFAULT_ROUTE)?,
-    }];
+    let mut routes = vec![
+        Route {
+            name: "default".into(),
+            path: None,
+            points: parse(DEFAULT_ROUTE)?,
+        },
+        Route {
+            name: "south_stadium".into(),
+            path: None,
+            points: parse(SOUTH_STADIUM_ROUTE)?,
+        },
+    ];
     let mut skipped = Vec::new();
     let path = dir.join("routes");
     if path.exists() {
@@ -110,7 +118,10 @@ pub fn import(dir: &Path, source: &Path) -> Result<String, String> {
         .ok_or("文件名无效")?;
     let mut name = stem.to_owned();
     let mut index = 1;
-    while name == "default" || routes_dir.join(format!("{name}.txt")).exists() {
+    while name == "default"
+        || name == "south_stadium"
+        || routes_dir.join(format!("{name}.txt")).exists()
+    {
         name = format!("{stem}_{index}");
         index += 1;
     }
@@ -227,13 +238,258 @@ pub fn resample(points: &[Point], target_m: f64, step_m: f64) -> Result<Vec<Poin
     Ok(result)
 }
 
+/// 本地离线几何智能拟合：自动识别操场椭圆跑道（两直道 + 两半圆）或校园道路转弯，
+/// 分别进行标准跑道解析拟合或自适应圆角化，并按 `spacing_m` 均匀补点。
+/// 输入与输出均保持原坐标系（BD09），100% 离线且无网络依赖。
+pub fn smart_fit(points: &[Point], spacing_m: f64) -> (Vec<Point>, &'static str) {
+    if points.len() < 2 {
+        return (points.to_vec(), "raw");
+    }
+    let spacing = spacing_m.clamp(2.0, 20.0);
+    let origin = points[0];
+    let sy = 6_371_000.0 * std::f64::consts::PI / 180.0;
+    let sx = sy * origin.lat.to_radians().cos().max(1e-6);
+    let xy: Vec<(f64, f64)> = points
+        .iter()
+        .map(|p| ((p.lon - origin.lon) * sx, (p.lat - origin.lat) * sy))
+        .collect();
+    let to_point = |(x, y): (f64, f64)| Point {
+        lon: origin.lon + x / sx,
+        lat: origin.lat + y / sy,
+    };
+
+    if let Some(stadium) = try_fit_stadium_xy(&xy, spacing) {
+        return (stadium.into_iter().map(to_point).collect(), "stadium");
+    }
+    let road = fit_road_corners_xy(&xy, spacing);
+    (road.into_iter().map(to_point).collect(), "road")
+}
+
+fn dist_xy(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (b.0 - a.0).hypot(b.1 - a.1)
+}
+
+fn resample_xy(pts: &[(f64, f64)], spacing: f64) -> Vec<(f64, f64)> {
+    if pts.len() < 2 {
+        return pts.to_vec();
+    }
+    let mut out = vec![pts[0]];
+    let mut acc = 0.0;
+    for pair in pts.windows(2) {
+        let mut cur_a = pair[0];
+        let b = pair[1];
+        let d = dist_xy(cur_a, b);
+        if d < 1e-6 {
+            continue;
+        }
+        let mut rem = d;
+        while acc + rem >= spacing {
+            let need = spacing - acc;
+            let f = need / rem;
+            let next = (cur_a.0 + (b.0 - cur_a.0) * f, cur_a.1 + (b.1 - cur_a.1) * f);
+            out.push(next);
+            cur_a = next;
+            rem -= need;
+            acc = 0.0;
+        }
+        acc += rem;
+    }
+    if let Some(&tail) = pts.last() {
+        if dist_xy(tail, *out.last().unwrap()) > 0.5 {
+            out.push(tail);
+        }
+    }
+    out
+}
+
+fn try_fit_stadium_xy(xy: &[(f64, f64)], spacing: f64) -> Option<Vec<(f64, f64)>> {
+    if xy.len() < 6 {
+        return None;
+    }
+    let mut raw = xy.to_vec();
+    let close_dist = dist_xy(raw[0], *raw.last().unwrap());
+    if close_dist > 35.0 {
+        return None;
+    }
+    if close_dist < 2.0 && raw.len() > 3 {
+        raw.pop();
+    }
+    let n = raw.len();
+    let (mut perim, mut area2) = (0.0, 0.0);
+    for i in 0..n {
+        let a = raw[i];
+        let b = raw[(i + 1) % n];
+        perim += dist_xy(a, b);
+        area2 += a.0 * b.1 - b.0 * a.1;
+    }
+    if !(240.0..=620.0).contains(&perim) {
+        return None;
+    }
+    let ccw = area2 >= 0.0;
+    let mut loop_pts = raw.clone();
+    loop_pts.push(raw[0]);
+    let mut uniform = resample_xy(&loop_pts, 4.0);
+    if uniform.len() > 2 {
+        uniform.pop();
+    }
+    let u_len = uniform.len() as f64;
+    let mx = uniform.iter().map(|p| p.0).sum::<f64>() / u_len;
+    let my = uniform.iter().map(|p| p.1).sum::<f64>() / u_len;
+    let (mut cxx, mut cxy, mut cyy) = (0.0, 0.0, 0.0);
+    for &(x, y) in &uniform {
+        let (dx, dy) = (x - mx, y - my);
+        cxx += dx * dx;
+        cxy += dx * dy;
+        cyy += dy * dy;
+    }
+    let theta = 0.5 * (2.0 * cxy).atan2(cxx - cyy);
+    let (ux, uy) = (theta.cos(), theta.sin());
+    let (vx, vy) = (-uy, ux);
+    let (mut u_min, mut u_max, mut v_min, mut v_max) =
+        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    let uv: Vec<(f64, f64)> = raw
+        .iter()
+        .map(|&(x, y)| {
+            let (dx, dy) = (x - mx, y - my);
+            let (pu, pv) = (dx * ux + dy * uy, dx * vx + dy * vy);
+            u_min = u_min.min(pu);
+            u_max = u_max.max(pu);
+            v_min = v_min.min(pv);
+            v_max = v_max.max(pv);
+            (pu, pv)
+        })
+        .collect();
+    let u_center = (u_min + u_max) * 0.5;
+    let v_center = (v_min + v_max) * 0.5;
+    let mut r = (v_max - v_min) * 0.5;
+    let h = ((u_max - u_min) - (v_max - v_min)).max(0.0) * 0.5;
+    if !(22.0..=62.0).contains(&r) || !(12.0..=85.0).contains(&h) {
+        return None;
+    }
+    let signed_dist = |(pu, pv): (f64, f64), radius: f64| -> f64 {
+        let (lu, lv) = (pu - u_center, pv - v_center);
+        if lu.abs() <= h {
+            lv.abs() - radius
+        } else {
+            (lu.abs() - h).hypot(lv) - radius
+        }
+    };
+    let mean_err = uv.iter().map(|&p| signed_dist(p, r)).sum::<f64>() / uv.len() as f64;
+    r = (r + mean_err).max(15.0);
+    let rmse = (uv
+        .iter()
+        .map(|&p| signed_dist(p, r).powi(2))
+        .sum::<f64>()
+        / uv.len() as f64)
+        .sqrt();
+    let stadium_perim = 4.0 * h + 2.0 * std::f64::consts::PI * r;
+    if rmse > 11.5 || ((stadium_perim - perim).abs() / stadium_perim) > 0.22 {
+        return None;
+    }
+    let cx = mx + u_center * ux + v_center * vx;
+    let cy = my + u_center * uy + v_center * vy;
+    let local_to_world = |lu: f64, lv: f64| (cx + lu * ux + lv * vx, cy + lu * uy + lv * vy);
+    let pi = std::f64::consts::PI;
+    let arc_len = pi * r;
+    let (seg1, seg2, seg3, total) = (2.0 * h, 2.0 * h + arc_len, 4.0 * h + arc_len, stadium_perim);
+    let stadium_at = |s: f64| {
+        let w = s.rem_euclid(total);
+        if w < seg1 {
+            local_to_world(-h + w, -r)
+        } else if w < seg2 {
+            let a = -pi * 0.5 + (w - seg1) / r;
+            local_to_world(h + r * a.cos(), r * a.sin())
+        } else if w < seg3 {
+            local_to_world(h - (w - seg2), r)
+        } else {
+            let a = pi * 0.5 + (w - seg3) / r;
+            local_to_world(-h + r * a.cos(), r * a.sin())
+        }
+    };
+    let count = ((total / spacing).round() as usize).max(24);
+    let (mut best_s, mut best_d) = (0.0, f64::INFINITY);
+    for m in 0..(count * 2) {
+        let s_cand = total * m as f64 / (count * 2) as f64;
+        let d = dist_xy(stadium_at(s_cand), raw[0]);
+        if d < best_d {
+            best_d = d;
+            best_s = s_cand;
+        }
+    }
+    let mut fitted = Vec::with_capacity(count + 1);
+    for j in 0..=count {
+        let delta = total * j as f64 / count as f64;
+        let s = if ccw { best_s + delta } else { best_s - delta };
+        fitted.push(stadium_at(s));
+    }
+    Some(fitted)
+}
+
+fn fit_road_corners_xy(xy: &[(f64, f64)], spacing: f64) -> Vec<(f64, f64)> {
+    let closed = xy.len() >= 3 && dist_xy(xy[0], *xy.last().unwrap()) <= 25.0;
+    let mut raw = xy.to_vec();
+    if closed && dist_xy(raw[0], *raw.last().unwrap()) < 1.0 {
+        raw.pop();
+    }
+    let n = raw.len();
+    let pi = std::f64::consts::PI;
+    let mut dense = Vec::new();
+    for i in 0..n {
+        if !closed && (i == 0 || i == n - 1) {
+            dense.push(raw[i]);
+            continue;
+        }
+        let a = raw[(i + n - 1) % n];
+        let b = raw[i];
+        let c = raw[(i + 1) % n];
+        let (ab, bc) = (dist_xy(a, b), dist_xy(b, c));
+        if ab < 0.5 || bc < 0.5 {
+            dense.push(b);
+            continue;
+        }
+        let dot = (((b.0 - a.0) * (c.0 - b.0) + (b.1 - a.1) * (c.1 - b.1)) / (ab * bc))
+            .clamp(-1.0, 1.0);
+        let turn_angle = dot.acos();
+        if turn_angle > (10.0 * pi / 180.0) && turn_angle < (155.0 * pi / 180.0) {
+            let target_r = if turn_angle <= (45.0 * pi / 180.0) {
+                12.0
+            } else {
+                8.0
+            };
+            let trim = target_r.min(ab * 0.45).min(bc * 0.45);
+            let pre = (
+                b.0 + (a.0 - b.0) * (trim / ab),
+                b.1 + (a.1 - b.1) * (trim / ab),
+            );
+            let post = (
+                b.0 + (c.0 - b.0) * (trim / bc),
+                b.1 + (c.1 - b.1) * (trim / bc),
+            );
+            for k in 0..=10 {
+                let f = k as f64 / 10.0;
+                let u = 1.0 - f;
+                dense.push((
+                    u * u * pre.0 + 2.0 * u * f * b.0 + f * f * post.0,
+                    u * u * pre.1 + 2.0 * u * f * b.1 + f * f * post.1,
+                ));
+            }
+        } else {
+            dense.push(b);
+        }
+    }
+    if closed && !dense.is_empty() {
+        dense.push(dense[0]);
+    }
+    resample_xy(&dense, spacing)
+}
+
 const PREVIEW_TEMPLATE: &str = include_str!("route_preview.html");
 
 pub fn preview_html(points: &[Point], title: &str) -> String {
-    let title = if title == "default" {
-        "思源湖"
-    } else {
-        title
+    let title = match title {
+        "default" => "思源湖",
+        "south_stadium" => "南区体育场",
+        other => other,
     };
     // BD09 原始路线与 GCJ02 payload 在调用端统一为 GCJ02；OpenStreetMap 页面
     // 显示前再转 WGS84。
@@ -255,6 +511,7 @@ mod tests {
     #[test]
     fn validates_route_files() {
         assert!(parse(DEFAULT_ROUTE).unwrap().len() > 20);
+        assert!(parse(SOUTH_STADIUM_ROUTE).unwrap().len() > 20);
         for input in [
             "",
             "1,2",
@@ -317,16 +574,27 @@ mod tests {
     }
 
     #[test]
-    fn planner_uses_osm_only_with_road_fitting() {
+    fn planner_uses_osm_only() {
         let html = include_str!("../../../route_planner.html");
         assert!(!html.contains("api.map.baidu.com"));
         assert!(!html.contains("BMap"));
         assert!(!html.contains("value=\"baidu\""));
+        assert!(!html.contains("overpass-api.de"));
         assert!(html.contains("wgs84ToBd09"));
         assert!(html.contains("bd09ToWgs84"));
         assert!(html.contains("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
-        assert!(html.contains("overpass-api.de"));
-        assert!(html.contains("fitRouteWithOsm"));
+    }
+
+    #[test]
+    fn smart_fit_detects_stadium_and_rounds_road_corners() {
+        let stadium = parse(SOUTH_STADIUM_ROUTE).unwrap();
+        let (fitted, mode) = smart_fit(&stadium, 6.0);
+        assert_eq!(mode, "stadium");
+        assert!(fitted.len() >= 24);
+        let road = parse("121.430,31.020\n121.432,31.020\n121.432,31.022").unwrap();
+        let (rounded, road_mode) = smart_fit(&road, 6.0);
+        assert_eq!(road_mode, "road");
+        assert!(rounded.len() > road.len());
     }
 
     #[test]
@@ -338,16 +606,17 @@ mod tests {
         assert_eq!(import(dir.path(), &source).unwrap(), "default_2");
         let (routes, skipped) = list(dir.path()).unwrap();
         assert!(skipped.is_empty());
-        assert_eq!(routes.len(), 3);
+        assert_eq!(routes.len(), 4);
         assert!(delete(dir.path(), &routes[0]).is_err());
+        assert!(delete(dir.path(), &routes[1]).is_err());
         let outside = Route {
             name: "outside".into(),
             path: Some(source.clone()),
             points: parse(DEFAULT_ROUTE).unwrap(),
         };
         assert!(delete(dir.path(), &outside).is_err());
-        delete(dir.path(), &routes[1]).unwrap();
-        assert_eq!(list(dir.path()).unwrap().0.len(), 2);
+        delete(dir.path(), &routes[2]).unwrap();
+        assert_eq!(list(dir.path()).unwrap().0.len(), 3);
         assert!(source.exists());
     }
 
@@ -361,7 +630,7 @@ mod tests {
         let (routes, skipped) = list(dir.path()).unwrap();
         assert_eq!(
             routes.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-            ["default", "good"]
+            ["default", "south_stadium", "good"]
         );
         assert_eq!(skipped.len(), 1);
         assert!(skipped[0].starts_with("broken.txt："));

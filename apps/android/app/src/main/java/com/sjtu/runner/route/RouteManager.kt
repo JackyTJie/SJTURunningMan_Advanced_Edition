@@ -15,6 +15,8 @@ class RouteManager(private val context: Context) {
         private const val KEY_ROUTES = "custom_routes"
         private const val DEFAULT_ROUTE_ID = "default"
         private const val DEFAULT_ROUTE_NAME = "思源湖路线"
+        private const val SOUTH_STADIUM_ROUTE_ID = "south_stadium"
+        private const val SOUTH_STADIUM_ROUTE_NAME = "南区体育场路线"
         private const val ROUTES_DIR = "routes"
     }
 
@@ -24,35 +26,40 @@ class RouteManager(private val context: Context) {
         if (!exists()) mkdirs()
     }
 
-    // 获取默认路线
     fun getDefaultRoute(): RouteInfo {
         return RouteInfo(
             id = DEFAULT_ROUTE_ID,
             name = DEFAULT_ROUTE_NAME,
             filePath = "",
             isDefault = true,
-            pointCount = getDefaultRoutePointCount()
+            pointCount = getRawRoutePointCount("route_coordinates")
         )
     }
 
-    // 获取所有自定义路线
+    fun getSouthStadiumRoute(): RouteInfo {
+        return RouteInfo(
+            id = SOUTH_STADIUM_ROUTE_ID,
+            name = SOUTH_STADIUM_ROUTE_NAME,
+            filePath = "",
+            isDefault = true,
+            pointCount = getRawRoutePointCount("south_stadium")
+        )
+    }
+
     suspend fun getCustomRoutes(): List<RouteInfo> = withContext(Dispatchers.IO) {
         val json = prefs.getString(KEY_ROUTES, "[]")
         val type = object : TypeToken<List<RouteInfo>>() {}.type
         val routes: List<RouteInfo> = gson.fromJson(json, type)
-        // 更新每个路线的点数量
         routes.map { route ->
             route.copy(pointCount = getRoutePointCount(route))
         }
     }
 
-    // 获取所有路线（默认+自定义）
     suspend fun getAllRoutes(): List<RouteInfo> = withContext(Dispatchers.IO) {
         val customRoutes = getCustomRoutes()
-        listOf(getDefaultRoute()) + customRoutes
+        listOf(getDefaultRoute(), getSouthStadiumRoute()) + customRoutes
     }
 
-    // 保存自定义路线
     suspend fun saveCustomRoute(name: String, coordinates: List<Pair<Double, Double>>): RouteInfo? = withContext(Dispatchers.IO) {
         if (name.isBlank() || coordinates.isEmpty()) return@withContext null
 
@@ -86,46 +93,47 @@ class RouteManager(private val context: Context) {
             file.delete()
         }
 
-        // 更新列表
         currentRoutes.remove(routeToDelete)
         saveRouteList(currentRoutes)
 
         return@withContext true
     }
 
-    // 获取路线的坐标点列表
     suspend fun getRouteCoordinates(route: RouteInfo): List<Pair<Double, Double>> = withContext(Dispatchers.IO) {
+        if (route.id == SOUTH_STADIUM_ROUTE_ID) {
+            return@withContext readRawRouteCoordinates("south_stadium")
+        }
         if (route.isDefault) {
-            return@withContext readDefaultRouteCoordinates()
+            return@withContext readRawRouteCoordinates("route_coordinates")
         }
         val file = File(route.filePath)
         if (!file.exists()) return@withContext emptyList()
         file.readCoordinates()
     }
 
-    // 获取路线点数（用于显示）
     private fun getRoutePointCount(route: RouteInfo): Int {
-        if (route.isDefault) return getDefaultRoutePointCount()
+        if (route.id == SOUTH_STADIUM_ROUTE_ID) return getRawRoutePointCount("south_stadium")
+        if (route.isDefault) return getRawRoutePointCount("route_coordinates")
         val file = File(route.filePath)
         if (!file.exists()) return 0
         return file.useLines { it.count() }
     }
 
-    private fun getDefaultRoutePointCount(): Int {
+    private fun getRawRoutePointCount(rawName: String): Int {
         return try {
             context.resources.openRawResource(
-                context.resources.getIdentifier("route_coordinates", "raw", context.packageName)
+                context.resources.getIdentifier(rawName, "raw", context.packageName)
             ).bufferedReader().useLines { it.count() }
         } catch (e: Exception) {
             0
         }
     }
 
-    private suspend fun readDefaultRouteCoordinates(): List<Pair<Double, Double>> = withContext(Dispatchers.IO) {
+    private suspend fun readRawRouteCoordinates(rawName: String): List<Pair<Double, Double>> = withContext(Dispatchers.IO) {
         val list = mutableListOf<Pair<Double, Double>>()
         try {
             context.resources.openRawResource(
-                context.resources.getIdentifier("route_coordinates", "raw", context.packageName)
+                context.resources.getIdentifier(rawName, "raw", context.packageName)
             ).bufferedReader().use { reader ->
                 reader.lineSequence().forEach { line ->
                     val parts = line.trim().split(",")

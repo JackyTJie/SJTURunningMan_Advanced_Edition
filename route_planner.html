@@ -1,987 +1,507 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="utf-8">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
-    <title>路线规划器 · OpenStreetMap</title>
-    <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100vh;
-            overflow: hidden;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-        }
-        #map {
-            width: 100%;
-            height: 100vh;
-        }
-        #info {
-            position: absolute;
-            top: 12px;
-            left: 12px;
-            background: rgba(255, 255, 255, 0.94);
-            backdrop-filter: blur(12px);
-            padding: 14px 16px;
-            border-radius: 10px;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
-            z-index: 1000;
-            width: 340px;
-            max-height: calc(100vh - 24px);
-            overflow-y: auto;
-            font-size: 13px;
-            color: #1e293b;
-            box-sizing: border-box;
-        }
-        #info h3 {
-            margin: 0 0 6px 0;
-            font-size: 16px;
-        }
-        #info p {
-            margin: 0 0 10px 0;
-            color: #475569;
-            line-height: 1.45;
-            font-size: 12px;
-        }
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 6px;
-            margin: 8px 0 10px;
-            padding: 8px;
-            background: #f1f5f9;
-            border-radius: 6px;
-            text-align: center;
-            font-size: 12px;
-        }
-        .stats-grid strong {
-            display: block;
-            font-size: 14px;
-            color: #0f766e;
-            margin-top: 2px;
-        }
-        .control-group {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            margin: 8px 0;
-        }
-        button {
-            background: #0284c7;
-            color: #fff;
-            border: none;
-            padding: 7px 10px;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 12px;
-            font-weight: 600;
-            flex: 1 1 auto;
-        }
-        button:hover { background: #0369a1; }
-        button:disabled { opacity: 0.5; cursor: not-allowed; }
-        button.fit { background: #0f766e; }
-        button.fit:hover { background: #115e59; }
-        button.track { background: #7c3aed; }
-        button.track:hover { background: #6d28d9; }
-        button.secondary { background: #64748b; }
-        button.secondary:hover { background: #475569; }
-        button.clear { background: #dc2626; }
-        button.clear:hover { background: #b91c1c; }
-        button.save { background: #059669; }
-        button.save:hover { background: #047857; }
-        .option-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            margin: 8px 0;
-            font-size: 12px;
-            color: #334155;
-        }
-        .option-row label {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            cursor: pointer;
-        }
-        .option-row input[type="number"] {
-            width: 54px;
-            padding: 3px 6px;
-            border: 1px solid #cbd5e1;
-            border-radius: 4px;
-            font-size: 12px;
-        }
-        #map-status {
-            font-size: 12px;
-            margin: 6px 0;
-            color: #475569;
-        }
-        .warning {
-            color: #991b1b !important;
-            background: #fee2e2;
-            padding: 6px 8px;
-            border-radius: 5px;
-        }
-        .success {
-            color: #065f46;
-            font-size: 12px;
-            margin: 6px 0;
-            padding: 6px 8px;
-            background: #d1fae5;
-            border-radius: 5px;
-            line-height: 1.4;
-        }
-        #coordinate-list {
-            max-height: 220px;
-            overflow-y: auto;
-            margin-top: 8px;
-            font-size: 12px;
-            border: 1px solid #e2e8f0;
-            border-radius: 6px;
-            padding: 4px;
-            background: #f8fafc;
-        }
-        .coord-item {
-            padding: 5px 6px;
-            border-bottom: 1px solid #e2e8f0;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .coord-item:last-child { border-bottom: none; }
-        .coord-del {
-            background: transparent;
-            color: #dc2626;
-            padding: 2px 6px;
-            flex: 0 0 auto;
-            font-size: 11px;
-        }
-        .coord-del:hover { background: #fee2e2; }
-    </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>SJTU 路线规划器</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --md-primary: #2b5ea7;
+      --md-on-primary: #ffffff;
+      --md-primary-container: #d7e3ff;
+      --md-on-primary-container: #001b3e;
+      --md-surface: #fdfbff;
+      --md-on-surface: #1a1b1f;
+      --md-on-surface-variant: #44474e;
+      --md-surface-container-low: #f4f3f7;
+      --md-surface-container: #efedf1;
+      --md-outline-variant: #c4c6d0;
+      --md-error: #ba1a1a;
+      --md-error-container: #ffdad6;
+      --md-on-error-container: #410002;
+      --md-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --md-primary: #aac7ff;
+        --md-on-primary: #002f65;
+        --md-primary-container: #01458e;
+        --md-on-primary-container: #d7e3ff;
+        --md-surface: #1a1b1f;
+        --md-on-surface: #e3e2e6;
+        --md-on-surface-variant: #c4c6d0;
+        --md-surface-container-low: #1f1f23;
+        --md-surface-container: #242529;
+        --md-outline-variant: #44474e;
+        --md-error: #ffb4ab;
+        --md-error-container: #93000a;
+        --md-on-error-container: #ffdad6;
+        --md-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+      }
+      .leaflet-tile-pane {
+        filter: brightness(0.84) contrast(1.06) saturate(0.85);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #map { width: 100%; height: 100%; overflow: hidden; }
+    body {
+      font-family: "Roboto", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      color: var(--md-on-surface);
+      background: var(--md-surface);
+    }
+
+    .panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 1000;
+      width: 312px;
+      max-height: calc(100vh - 32px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px;
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: 16px;
+      box-shadow: var(--md-shadow);
+      transition: width 0.2s ease, padding 0.2s ease;
+    }
+    .panel.collapsed {
+      width: auto;
+      padding: 10px 14px;
+      gap: 0;
+    }
+    .panel.collapsed .panel-body {
+      display: none;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .panel-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .panel-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--md-on-surface);
+      white-space: nowrap;
+    }
+    .panel-pill {
+      display: none;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--md-on-primary-container);
+      background: var(--md-primary-container);
+      padding: 2px 9px;
+      border-radius: 9999px;
+      white-space: nowrap;
+    }
+    .panel.collapsed .panel-pill {
+      display: inline-flex;
+    }
+    .icon-btn {
+      border: 1px solid var(--md-outline-variant);
+      background: var(--md-surface-container-low);
+      color: var(--md-on-surface);
+      border-radius: 9999px;
+      height: 30px;
+      padding: 0 11px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .icon-btn:hover {
+      background: var(--md-surface-container);
+    }
+
+    .panel-body {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    .hint {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--md-on-surface-variant);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat-card {
+      background: var(--md-surface-container-low);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .stat-label {
+      font-size: 11px;
+      color: var(--md-on-surface-variant);
+    }
+    .stat-value {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--md-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .btn {
+      height: 36px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--md-outline-variant);
+      background: var(--md-surface-container-low);
+      color: var(--md-on-surface);
+      padding: 0 14px;
+      transition: opacity 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--md-surface-container);
+    }
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      grid-column: 1 / -1;
+      background: var(--md-primary);
+      color: var(--md-on-primary);
+      border-color: transparent;
+      height: 40px;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--md-primary);
+      opacity: 0.92;
+    }
+    .btn-danger {
+      color: var(--md-error);
+    }
+
+    .status {
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+      background: var(--md-surface-container-low);
+      border-radius: 10px;
+      padding: 8px 10px;
+      line-height: 1.45;
+    }
+
+    .list {
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid var(--md-outline-variant);
+      border-radius: 12px;
+      background: var(--md-surface-container-low);
+    }
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      border-bottom: 1px solid var(--md-outline-variant);
+    }
+    .item:last-child { border-bottom: none; }
+    .item-del {
+      border: none;
+      background: transparent;
+      color: var(--md-error);
+      cursor: pointer;
+      font-size: 12px;
+      font-family: inherit;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .item-del:hover {
+      background: var(--md-error-container);
+      color: var(--md-on-error-container);
+    }
+    .empty {
+      padding: 14px 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+    }
+  </style>
 </head>
 <body>
-    <div id="info">
-        <h3>🗺️ 路线规划器（OSM 道路拟合）</h3>
-        <p>在 OpenStreetMap 上点选关键路径点，点击「OSM 道路拟合」自动吸附真实操场跑道与校园道路并平滑补点；导出 txt 后回到软件导入。</p>
+  <div id="map"></div>
 
-        <div class="stats-grid">
-            <div>手选点<strong id="waypoint-count">0</strong></div>
-            <div>导出点数<strong id="export-count">0</strong></div>
-            <div>总里程<strong id="route-dist">0.00 km</strong></div>
-        </div>
-
-        <div class="option-row">
-            <label><input type="checkbox" id="auto-fit"> 选点后自动拟合</label>
-            <label>补点间距 <input type="number" id="spacing-m" value="6" min="2" max="20" step="1"> m</label>
-        </div>
-
-        <div class="control-group">
-            <button id="btn-fit" onclick="runOsmFit()" class="fit">OSM 道路拟合补点</button>
-            <button id="btn-track" onclick="extractNearestTrack()" class="track">提取附近操场跑道</button>
-        </div>
-        <div class="control-group">
-            <button onclick="undoLastPoint()" class="secondary">撤销上一点</button>
-            <button onclick="resetFit()" class="secondary">清除拟合</button>
-            <button onclick="clearAllMarkers()" class="clear">清空</button>
-            <button onclick="exportCoordinates()" class="save">下载路线 txt</button>
-        </div>
-
-        <div id="map-status" role="status" aria-live="polite">正在加载 OpenStreetMap 底图…</div>
-        <div class="success" id="status">点击地图采集关键点，或直接点击「提取附近操场跑道」。</div>
-
-        <div id="coordinate-list">
-            <div style="text-align: center; color: #64748b; padding: 16px;">
-                点击地图开始采集坐标...
-            </div>
-        </div>
+  <aside class="panel" id="panel">
+    <div class="panel-head">
+      <div class="panel-title-wrap">
+        <span class="panel-title">路线规划器</span>
+        <span class="panel-pill" id="pillSummary">0 点 · 0.00 km</span>
+      </div>
+      <button class="icon-btn" id="toggleBtn" type="button">收起</button>
     </div>
-    <div id="map"></div>
 
-    <script>
-    // 坐标契约：导出文件统一保存 BD09，与历史路线文件和四端上传流程保持兼容。
-    // 页面底图与 Overpass OSM 数据均为 WGS84，仅在导入/导出与状态保存时转换。
-    var PI = 3.1415926535897932384626;
-    var X_PI = PI * 3000.0 / 180.0;
-    var CENTER_BD09 = { lng: 121.442938, lat: 31.031599 };
+    <div class="panel-body">
+      <p class="hint">
+        在 OpenStreetMap 上依次点选关键路径点（支持拖动微调），导出 BD09 路线文件后回到软件「路线管理」导入；平滑拟合补点可在软件内开启。
+      </p>
 
-    function outOfChina(lng, lat) {
-        return !(72.004 <= lng && lng <= 137.8347 && 0.8293 <= lat && lat <= 55.8271);
+      <div class="stats">
+        <div class="stat-card">
+          <span class="stat-label">路径点</span>
+          <span class="stat-value" id="pointCount">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">路线长度</span>
+          <span class="stat-value" id="distanceKm">0.00 km</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn" id="undoBtn" type="button" disabled>撤销上一点</button>
+        <button class="btn btn-danger" id="clearBtn" type="button" disabled>清空全部</button>
+        <button class="btn btn-primary" id="exportBtn" type="button" disabled>导出路线 TXT</button>
+      </div>
+
+      <div class="status" id="status">点击地图添加第一个路径点。</div>
+
+      <div class="list" id="pointList">
+        <div class="empty">暂无路径点</div>
+      </div>
+    </div>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const PI = Math.PI;
+    const X_PI = PI * 3000.0 / 180.0;
+    const A = 6378245.0;
+    const EE = 0.00669342162296594323;
+
+    function outOfChina(lon, lat) {
+      return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271;
     }
     function transformLat(x, y) {
-        var r = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
-        r += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
-        r += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
-        r += (160.0 * Math.sin(y / 12.0 * PI) + 320 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
-        return r;
+      let r = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+      r += (20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2 / 3;
+      r += (20 * Math.sin(y * PI) + 40 * Math.sin(y / 3 * PI)) * 2 / 3;
+      r += (160 * Math.sin(y / 12 * PI) + 320 * Math.sin(y * PI / 30)) * 2 / 3;
+      return r;
     }
-    function transformLng(x, y) {
-        var r = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
-        r += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
-        r += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
-        r += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
-        return r;
+    function transformLon(x, y) {
+      let r = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+      r += (20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2 / 3;
+      r += (20 * Math.sin(x * PI) + 40 * Math.sin(x / 3 * PI)) * 2 / 3;
+      r += (150 * Math.sin(x / 12 * PI) + 300 * Math.sin(x / 30 * PI)) * 2 / 3;
+      return r;
     }
-    function wgs84ToGcj02(lng, lat) {
-        if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
-        var a = 6378245.0, ee = 0.00669342162296594323;
-        var dLat = transformLat(lng - 105.0, lat - 35.0);
-        var dLng = transformLng(lng - 105.0, lat - 35.0);
-        var radLat = lat / 180.0 * PI;
-        var magic = Math.sin(radLat);
-        magic = 1 - ee * magic * magic;
-        var sqrtMagic = Math.sqrt(magic);
-        dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * PI);
-        dLng = (dLng * 180.0) / (a / sqrtMagic * Math.cos(radLat) * PI);
-        return { lng: lng + dLng, lat: lat + dLat };
+    function wgs84ToGcj02(lon, lat) {
+      if (outOfChina(lon, lat)) return { lon, lat };
+      let dLat = transformLat(lon - 105, lat - 35);
+      let dLon = transformLon(lon - 105, lat - 35);
+      const radLat = lat / 180 * PI;
+      let magic = Math.sin(radLat);
+      magic = 1 - EE * magic * magic;
+      const sqrtMagic = Math.sqrt(magic);
+      dLat = (dLat * 180) / ((A * (1 - EE)) / (magic * sqrtMagic) * PI);
+      dLon = (dLon * 180) / (A / sqrtMagic * Math.cos(radLat) * PI);
+      return { lon: lon + dLon, lat: lat + dLat };
     }
-    function gcj02ToWgs84(lng, lat) {
-        if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
-        var g = wgs84ToGcj02(lng, lat);
-        return { lng: lng * 2 - g.lng, lat: lat * 2 - g.lat };
+    function gcj02ToWgs84(lon, lat) {
+      if (outOfChina(lon, lat)) return { lon, lat };
+      const g = wgs84ToGcj02(lon, lat);
+      return { lon: lon * 2 - g.lon, lat: lat * 2 - g.lat };
     }
-    function gcj02ToBd09(lng, lat) {
-        var z = Math.sqrt(lng * lng + lat * lat) + 0.00002 * Math.sin(lat * X_PI);
-        var theta = Math.atan2(lat, lng) + 0.000003 * Math.cos(lng * X_PI);
-        return { lng: z * Math.cos(theta) + 0.0065, lat: z * Math.sin(theta) + 0.006 };
+    function gcj02ToBd09(lon, lat) {
+      const z = Math.hypot(lon, lat) + 0.00002 * Math.sin(lat * X_PI);
+      const t = Math.atan2(lat, lon) + 0.000003 * Math.cos(lon * X_PI);
+      return { lon: z * Math.cos(t) + 0.0065, lat: z * Math.sin(t) + 0.006 };
     }
-    function bd09ToGcj02(lng, lat) {
-        var x = lng - 0.0065, y = lat - 0.006;
-        var z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin(y * X_PI);
-        var theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI);
-        return { lng: z * Math.cos(theta), lat: z * Math.sin(theta) };
+    function bd09ToGcj02(lon, lat) {
+      const x = lon - 0.0065;
+      const y = lat - 0.006;
+      const z = Math.hypot(x, y) - 0.00002 * Math.sin(y * X_PI);
+      const t = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI);
+      return { lon: z * Math.cos(t), lat: z * Math.sin(t) };
     }
-    function wgs84ToBd09(lng, lat) {
-        var g = wgs84ToGcj02(lng, lat);
-        return gcj02ToBd09(g.lng, g.lat);
+    function wgs84ToBd09(lon, lat) {
+      const g = wgs84ToGcj02(lon, lat);
+      return gcj02ToBd09(g.lon, g.lat);
     }
-    function bd09ToWgs84(lng, lat) {
-        var g = bd09ToGcj02(lng, lat);
-        return gcj02ToWgs84(g.lng, g.lat);
+    function bd09ToWgs84(lon, lat) {
+      const g = bd09ToGcj02(lon, lat);
+      return gcj02ToWgs84(g.lon, g.lat);
     }
+
     function haversine(a, b) {
-        var rad = PI / 180;
-        var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
-        var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-        return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(s)));
+      const dLat = (b.lat - a.lat) * PI / 180;
+      const dLon = (b.lon - a.lon) * PI / 180;
+      const h = Math.sin(dLat / 2) ** 2
+        + Math.cos(a.lat * PI / 180) * Math.cos(b.lat * PI / 180) * Math.sin(dLon / 2) ** 2;
+      return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
     }
-    function polylineDistance(pts) {
-        var total = 0;
-        for (var i = 1; i < pts.length; i++) total += haversine(pts[i - 1], pts[i]);
-        return total;
-    }
-
-    // ==================== OSM 道路与操场跑道拟合引擎 ====================
-    var OVERPASS_ENDPOINTS = [
-        'https://overpass-api.de/api/interpreter',
-        'https://overpass.kumi.systems/api/interpreter',
-        'https://lz4.overpass-api.de/api/interpreter'
-    ];
-    var osmCache = [];
-
-    function fetchOverpassWays(bbox) {
-        for (var c = 0; c < osmCache.length; c++) {
-            var item = osmCache[c];
-            if (item.bbox.s <= bbox.s && item.bbox.w <= bbox.w && item.bbox.n >= bbox.n && item.bbox.e >= bbox.e) {
-                return Promise.resolve(item.elements);
-            }
-        }
-        var padLat = 0.0022, padLng = 0.0026;
-        var reqBox = {
-            s: bbox.s - padLat, w: bbox.w - padLng,
-            n: bbox.n + padLat, e: bbox.e + padLng
-        };
-        var boxStr = reqBox.s.toFixed(6) + ',' + reqBox.w.toFixed(6) + ',' + reqBox.n.toFixed(6) + ',' + reqBox.e.toFixed(6);
-        var query = '[out:json][timeout:12];(' +
-            'way["leisure"="track"](' + boxStr + ');' +
-            'way["sport"="running"](' + boxStr + ');' +
-            'way["highway"~"^(footway|path|cycleway|pedestrian|service|residential|unclassified|tertiary|secondary|track|living_street|steps)$"](' + boxStr + ');' +
-            ');out geom;';
-        var body = 'data=' + encodeURIComponent(query);
-
-        function tryEndpoint(index) {
-            if (index >= OVERPASS_ENDPOINTS.length) {
-                return Promise.reject(new Error('所有 Overpass 镜像均不可用，请检查网络或稍后重试'));
-            }
-            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            var timer = controller ? setTimeout(function () { controller.abort(); }, 13000) : null;
-            return fetch(OVERPASS_ENDPOINTS[index], {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-                body: body,
-                signal: controller ? controller.signal : undefined
-            }).then(function (resp) {
-                if (timer) clearTimeout(timer);
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                return resp.json();
-            }).then(function (data) {
-                var elements = (data && Array.isArray(data.elements)) ? data.elements : [];
-                osmCache.push({ bbox: reqBox, elements: elements });
-                if (osmCache.length > 8) osmCache.shift();
-                return elements;
-            }).catch(function () {
-                if (timer) clearTimeout(timer);
-                return tryEndpoint(index + 1);
-            });
-        }
-        return tryEndpoint(0);
+    function totalDistance(pts) {
+      let sum = 0;
+      for (let i = 1; i < pts.length; i++) sum += haversine(pts[i - 1], pts[i]);
+      return sum;
     }
 
-    function createProjector(origin) {
-        var sy = 6371000 * PI / 180;
-        var sx = sy * Math.cos(origin.lat * PI / 180);
-        return {
-            toXY: function (p) { return { x: (p.lng - origin.lng) * sx, y: (p.lat - origin.lat) * sy }; },
-            toLL: function (xy) { return { lng: origin.lng + xy.x / sx, lat: origin.lat + xy.y / sy }; }
-        };
+    const map = L.map('map', { zoomControl: false }).setView([31.0265, 121.4368], 16);
+    L.control.zoom({ position: 'topright' }).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+
+    const points = [];
+    const markers = [];
+    let polyline = null;
+
+    const panel = document.getElementById('panel');
+    const toggleBtn = document.getElementById('toggleBtn');
+    const pillSummary = document.getElementById('pillSummary');
+    const pointCountEl = document.getElementById('pointCount');
+    const distanceKmEl = document.getElementById('distanceKm');
+    const statusEl = document.getElementById('status');
+    const listEl = document.getElementById('pointList');
+    const undoBtn = document.getElementById('undoBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const exportBtn = document.getElementById('exportBtn');
+
+    toggleBtn.addEventListener('click', () => {
+      const collapsed = panel.classList.toggle('collapsed');
+      toggleBtn.textContent = collapsed ? '展开' : '收起';
+    });
+
+    function markerIcon(index, total) {
+      const color = index === 0 ? '#1b8a5a' : (index === total - 1 && total > 1 ? '#ba1a1a' : '#2b5ea7');
+      return L.divIcon({
+        className: '',
+        html: `<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2.5px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,0.4);"></div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7],
+      });
     }
 
-    function projectPointToSegment(p, a, b) {
-        var dx = b.x - a.x, dy = b.y - a.y;
-        var len2 = dx * dx + dy * dy;
-        var t = len2 > 1e-9 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 : 0;
-        t = Math.max(0, Math.min(1, t));
-        var x = a.x + dx * t, y = a.y + dy * t;
-        return { x: x, y: y, t: t, dist: Math.hypot(p.x - x, p.y - y) };
-    }
+    function render() {
+      markers.forEach((m) => map.removeLayer(m));
+      markers.length = 0;
+      if (polyline) {
+        map.removeLayer(polyline);
+        polyline = null;
+      }
 
-    function buildOsmGraph(elements, origin) {
-        var proj = createProjector(origin);
-        var nodeMap = new Map();
-        var nodes = [];
-        var adj = [];
-        var segments = [];
-        var closedTracks = [];
+      const latlngs = points.map((p) => {
+        const w = bd09ToWgs84(p.lon, p.lat);
+        return [w.lat, w.lon];
+      });
 
-        function getNode(pt) {
-            var key = pt.lat.toFixed(6) + ',' + pt.lng.toFixed(6);
-            var id = nodeMap.get(key);
-            if (id === undefined) {
-                id = nodes.length;
-                var xy = proj.toXY(pt);
-                nodes.push({ id: id, lng: pt.lng, lat: pt.lat, x: xy.x, y: xy.y });
-                adj.push([]);
-                nodeMap.set(key, id);
-            }
-            return id;
-        }
+      if (latlngs.length >= 2) {
+        polyline = L.polyline(latlngs, {
+          color: '#2b5ea7',
+          weight: 4,
+          opacity: 0.9,
+        }).addTo(map);
+      }
 
-        for (var i = 0; i < elements.length; i++) {
-            var el = elements[i];
-            if (el.type !== 'way' || !Array.isArray(el.geometry) || el.geometry.length < 2) continue;
-            var tags = el.tags || {};
-            var isTrack = tags.leisure === 'track' || tags.sport === 'running';
-            var weightFactor = isTrack ? 0.85 : (tags.highway === 'footway' || tags.highway === 'path' || tags.highway === 'pedestrian' ? 0.95 : 1.0);
-            var pts = el.geometry.map(function (g) { return { lng: g.lon, lat: g.lat }; });
-            var xys = pts.map(proj.toXY);
-
-            if (isTrack && pts.length >= 6 && haversine(pts[0], pts[pts.length - 1]) < 18) {
-                var ring = xys.slice();
-                if (Math.hypot(ring[0].x - ring[ring.length - 1].x, ring[0].y - ring[ring.length - 1].y) > 0.5) {
-                    ring.push({ x: ring[0].x, y: ring[0].y });
-                }
-                var cum = [0];
-                for (var r = 1; r < ring.length; r++) {
-                    cum.push(cum[r - 1] + Math.hypot(ring[r].x - ring[r - 1].x, ring[r].y - ring[r - 1].y));
-                }
-                var totalLen = cum[cum.length - 1];
-                if (totalLen >= 120 && totalLen <= 1200) {
-                    closedTracks.push({ id: el.id, name: tags.name || 'OSM 操场跑道', ring: ring, cum: cum, length: totalLen });
-                }
-            }
-
-            var prevId = getNode(pts[0]);
-            for (var j = 1; j < pts.length; j++) {
-                var currId = getNode(pts[j]);
-                if (currId === prevId) continue;
-                var len = Math.hypot(nodes[currId].x - nodes[prevId].x, nodes[currId].y - nodes[prevId].y);
-                if (len < 0.05) continue;
-                var w = len * weightFactor;
-                adj[prevId].push({ to: currId, w: w, len: len });
-                adj[currId].push({ to: prevId, w: w, len: len });
-                segments.push({ u: prevId, v: currId, len: len, weightFactor: weightFactor, isTrack: isTrack });
-                prevId = currId;
-            }
-        }
-        return { proj: proj, nodes: nodes, adj: adj, segments: segments, closedTracks: closedTracks };
-    }
-
-    function snapToTrack(xy, track) {
-        var best = null;
-        for (var i = 0; i < track.ring.length - 1; i++) {
-            var p = projectPointToSegment(xy, track.ring[i], track.ring[i + 1]);
-            if (!best || p.dist < best.dist) {
-                var segLen = track.cum[i + 1] - track.cum[i];
-                best = { x: p.x, y: p.y, dist: p.dist, s: track.cum[i] + segLen * p.t };
-            }
-        }
-        return best;
-    }
-
-    function sampleTrackArc(track, s1, s2, forward) {
-        var L = track.length;
-        var delta = forward ? ((s2 - s1) % L + L) % L : ((s1 - s2) % L + L) % L;
-        var out = [];
-        var step = 2.0;
-        var count = Math.max(1, Math.ceil(delta / step));
-        for (var k = 0; k <= count; k++) {
-            var d = (delta * k) / count;
-            var s = forward ? (s1 + d) % L : ((s1 - d) % L + L) % L;
-            var lo = 0, hi = track.cum.length - 1;
-            while (lo < hi) {
-                var mid = (lo + hi) >> 1;
-                if (track.cum[mid] <= s) lo = mid + 1; else hi = mid;
-            }
-            var idx = Math.max(0, Math.min(lo - 1, track.ring.length - 2));
-            var segLen = Math.max(1e-9, track.cum[idx + 1] - track.cum[idx]);
-            var f = (s - track.cum[idx]) / segLen;
-            out.push({
-                x: track.ring[idx].x + (track.ring[idx + 1].x - track.ring[idx].x) * f,
-                y: track.ring[idx].y + (track.ring[idx + 1].y - track.ring[idx].y) * f
-            });
-        }
-        return out;
-    }
-
-    function snapToGraph(xy, graph, maxSnapM) {
-        var best = null;
-        for (var i = 0; i < graph.segments.length; i++) {
-            var seg = graph.segments[i];
-            var a = graph.nodes[seg.u], b = graph.nodes[seg.v];
-            var p = projectPointToSegment(xy, a, b);
-            if (p.dist <= maxSnapM && (!best || p.dist < best.dist)) {
-                best = { seg: seg, x: p.x, y: p.y, t: p.t, dist: p.dist };
-            }
-        }
-        return best;
-    }
-
-    function shortestPathOnGraph(snapA, snapB, graph, maxCost) {
-        if (snapA.seg === snapB.seg) {
-            return [{ x: snapA.x, y: snapA.y }, { x: snapB.x, y: snapB.y }];
-        }
-        var n = graph.nodes.length;
-        var startId = n, endId = n + 1;
-        var dist = new Float64Array(n + 2);
-        var prev = new Int32Array(n + 2);
-        var visited = new Uint8Array(n + 2);
-        dist.fill(Infinity);
-        prev.fill(-1);
-
-        var startEdges = [
-            { to: snapA.seg.u, w: snapA.seg.len * snapA.t * snapA.seg.weightFactor },
-            { to: snapA.seg.v, w: snapA.seg.len * (1 - snapA.t) * snapA.seg.weightFactor }
-        ];
-        var endToU = snapB.seg.len * snapB.t * snapB.seg.weightFactor;
-        var endToV = snapB.seg.len * (1 - snapB.t) * snapB.seg.weightFactor;
-
-        // 轻量二叉堆优先队列
-        var heap = [{ id: startId, d: 0 }];
-        dist[startId] = 0;
-        function heapPush(item) {
-            heap.push(item);
-            var i = heap.length - 1;
-            while (i > 0) {
-                var p = (i - 1) >> 1;
-                if (heap[p].d <= heap[i].d) break;
-                var tmp = heap[p]; heap[p] = heap[i]; heap[i] = tmp; i = p;
-            }
-        }
-        function heapPop() {
-            var top = heap[0];
-            var last = heap.pop();
-            if (heap.length > 0) {
-                heap[0] = last;
-                var i = 0;
-                while (true) {
-                    var l = i * 2 + 1, r = l + 1, s = i;
-                    if (l < heap.length && heap[l].d < heap[s].d) s = l;
-                    if (r < heap.length && heap[r].d < heap[s].d) s = r;
-                    if (s === i) break;
-                    var tmp = heap[i]; heap[i] = heap[s]; heap[s] = tmp; i = s;
-                }
-            }
-            return top;
-        }
-
-        while (heap.length > 0) {
-            var cur = heapPop();
-            var u = cur.id;
-            if (visited[u]) continue;
-            visited[u] = 1;
-            if (cur.d > maxCost) break;
-            if (u === endId) break;
-            var edges = (u === startId) ? startEdges : graph.adj[u];
-            for (var k = 0; k < edges.length; k++) {
-                var e = edges[k];
-                var nd = cur.d + e.w;
-                if (nd < dist[e.to]) {
-                    dist[e.to] = nd;
-                    prev[e.to] = u;
-                    heapPush({ id: e.to, d: nd });
-                }
-            }
-            if (u === snapB.seg.u && cur.d + endToU < dist[endId]) {
-                dist[endId] = cur.d + endToU;
-                prev[endId] = u;
-                heapPush({ id: endId, d: dist[endId] });
-            }
-            if (u === snapB.seg.v && cur.d + endToV < dist[endId]) {
-                dist[endId] = cur.d + endToV;
-                prev[endId] = u;
-                heapPush({ id: endId, d: dist[endId] });
-            }
-        }
-
-        if (!isFinite(dist[endId])) return null;
-        var pathIds = [];
-        for (var curId = endId; curId !== -1; curId = prev[curId]) pathIds.push(curId);
-        pathIds.reverse();
-        return pathIds.map(function (id) {
-            if (id === startId) return { x: snapA.x, y: snapA.y };
-            if (id === endId) return { x: snapB.x, y: snapB.y };
-            return { x: graph.nodes[id].x, y: graph.nodes[id].y };
+      latlngs.forEach((ll, idx) => {
+        const m = L.marker(ll, {
+          draggable: true,
+          icon: markerIcon(idx, latlngs.length),
+        }).addTo(map);
+        m.on('dragend', (ev) => {
+          const pos = ev.target.getLatLng();
+          points[idx] = wgs84ToBd09(pos.lng, pos.lat);
+          render();
         });
+        markers.push(m);
+      });
+
+      const distKm = totalDistance(points) / 1000;
+      pointCountEl.textContent = String(points.length);
+      distanceKmEl.textContent = `${distKm.toFixed(2)} km`;
+      pillSummary.textContent = `${points.length} 点 · ${distKm.toFixed(2)} km`;
+
+      undoBtn.disabled = points.length === 0;
+      clearBtn.disabled = points.length === 0;
+      exportBtn.disabled = points.length < 2;
+
+      if (points.length === 0) {
+        statusEl.textContent = '点击地图添加第一个路径点。';
+        listEl.innerHTML = '<div class="empty">暂无路径点</div>';
+      } else if (points.length === 1) {
+        statusEl.textContent = '已选 1 个点，至少需要 2 个点才能导出。';
+      } else {
+        statusEl.textContent = `已选 ${points.length} 个点，全长 ${distKm.toFixed(2)} km，可直接导出。`;
+      }
+
+      if (points.length > 0) {
+        listEl.innerHTML = points.map((p, idx) => (
+          `<div class="item"><span>#${idx + 1} ${p.lon.toFixed(6)}, ${p.lat.toFixed(6)}</span>` +
+          `<button class="item-del" type="button" data-idx="${idx}">删除</button></div>`
+        )).join('');
+      }
     }
 
-    // Centripetal Catmull-Rom 样条平滑 + 均匀间距补点
-    function catmullRomPoint(p0, p1, p2, p3, t) {
-        var alpha = 0.5;
-        function knot(ti, a, b) {
-            var d = Math.hypot(b.x - a.x, b.y - a.y);
-            return ti + Math.pow(Math.max(d, 1e-4), alpha);
-        }
-        var t0 = 0, t1 = knot(t0, p0, p1), t2 = knot(t1, p1, p2), t3 = knot(t2, p2, p3);
-        var u = t1 + (t2 - t1) * t;
-        function lerp(a, b, ta, tb) {
-            var f = (u - ta) / Math.max(1e-9, tb - ta);
-            return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
-        }
-        var A1 = lerp(p0, p1, t0, t1), A2 = lerp(p1, p2, t1, t2), A3 = lerp(p2, p3, t2, t3);
-        var B1 = lerp(A1, A2, t0, t2), B2 = lerp(A2, A3, t1, t3);
-        return lerp(B1, B2, t1, t2);
-    }
+    listEl.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.item-del');
+      if (!btn) return;
+      const idx = Number(btn.dataset.idx);
+      if (Number.isInteger(idx) && idx >= 0 && idx < points.length) {
+        points.splice(idx, 1);
+        render();
+      }
+    });
 
-    function smoothAndResampleXY(rawXY, spacingM, closed) {
-        var clean = [];
-        for (var i = 0; i < rawXY.length; i++) {
-            var p = rawXY[i];
-            if (clean.length === 0 || Math.hypot(p.x - clean[clean.length - 1].x, p.y - clean[clean.length - 1].y) >= 1.2) {
-                clean.push(p);
-            }
-        }
-        if (closed && clean.length > 2 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].y - clean[clean.length - 1].y) < 1.5) {
-            clean.pop();
-        }
-        if (clean.length < 2) return clean;
+    map.on('click', (ev) => {
+      points.push(wgs84ToBd09(ev.latlng.lng, ev.latlng.lat));
+      render();
+    });
 
-        // 样条加密
-        var dense = [];
-        var segCount = closed ? clean.length : clean.length - 1;
-        for (var s = 0; s < segCount; s++) {
-            var p1 = clean[s];
-            var p2 = clean[(s + 1) % clean.length];
-            var p0 = closed ? clean[(s - 1 + clean.length) % clean.length] : (s > 0 ? clean[s - 1] : p1);
-            var p3 = closed ? clean[(s + 2) % clean.length] : (s + 2 < clean.length ? clean[s + 2] : p2);
-            var segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-            var steps = Math.max(1, Math.ceil(segLen / 2.0));
-            for (var k = 0; k < steps; k++) {
-                dense.push(catmullRomPoint(p0, p1, p2, p3, k / steps));
-            }
-        }
-        dense.push(closed ? clean[0] : clean[clean.length - 1]);
+    undoBtn.addEventListener('click', () => {
+      points.pop();
+      render();
+    });
 
-        // 按 spacingM 均匀重采样
-        var resampled = [dense[0]];
-        var acc = 0;
-        for (var j = 1; j < dense.length; j++) {
-            var a = dense[j - 1], b = dense[j];
-            var d = Math.hypot(b.x - a.x, b.y - a.y);
-            if (d < 1e-6) continue;
-            var rem = d;
-            var curA = a;
-            while (acc + rem >= spacingM) {
-                var need = spacingM - acc;
-                var f = need / rem;
-                var nx = curA.x + (b.x - curA.x) * f;
-                var ny = curA.y + (b.y - curA.y) * f;
-                resampled.push({ x: nx, y: ny });
-                curA = { x: nx, y: ny };
-                rem -= need;
-                acc = 0;
-            }
-            acc += rem;
-        }
-        var tail = dense[dense.length - 1];
-        if (Math.hypot(tail.x - resampled[resampled.length - 1].x, tail.y - resampled[resampled.length - 1].y) > 0.5) {
-            resampled.push(tail);
-        }
-        return resampled;
-    }
+    clearBtn.addEventListener('click', () => {
+      points.length = 0;
+      render();
+    });
 
-    function fitRouteWithOsm(wgsWaypoints, elements, spacingM) {
-        if (wgsWaypoints.length < 2) {
-            return { points: wgsWaypoints.slice(), matchedSegments: 0, trackSegments: 0, totalSegments: 0 };
-        }
-        var graph = buildOsmGraph(elements, wgsWaypoints[0]);
-        var wXY = wgsWaypoints.map(graph.proj.toXY);
-        var isClosedRequest = wgsWaypoints.length >= 3 && haversine(wgsWaypoints[0], wgsWaypoints[wgsWaypoints.length - 1]) < 25;
-        var merged = [];
-        var matchedSegments = 0;
-        var trackSegments = 0;
-        var lastTrackDir = null;
+    exportBtn.addEventListener('click', () => {
+      if (points.length < 2) return;
+      const text = points.map((p) => `${p.lon.toFixed(14)},${p.lat.toFixed(14)}`).join('\n') + '\n';
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'custom_route.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+      statusEl.textContent = `已导出 ${points.length} 个坐标点（custom_route.txt）。`;
+    });
 
-        function pushSeg(pts) {
-            for (var k = 0; k < pts.length; k++) {
-                if (merged.length === 0 || Math.hypot(pts[k].x - merged[merged.length - 1].x, pts[k].y - merged[merged.length - 1].y) > 0.3) {
-                    merged.push(pts[k]);
-                }
-            }
-        }
-
-        for (var i = 0; i < wXY.length - 1; i++) {
-            var a = wXY[i], b = wXY[i + 1];
-            var directDist = Math.hypot(b.x - a.x, b.y - a.y);
-
-            // 1. 优先检查是否落在同一条闭合操场跑道上
-            var matchedTrack = null;
-            for (var t = 0; t < graph.closedTracks.length; t++) {
-                var tr = graph.closedTracks[t];
-                var sa = snapToTrack(a, tr);
-                var sb = snapToTrack(b, tr);
-                if (sa && sb && sa.dist <= 35 && sb.dist <= 35) {
-                    matchedTrack = { tr: tr, sa: sa, sb: sb };
-                    break;
-                }
-            }
-            if (matchedTrack) {
-                var L = matchedTrack.tr.length;
-                var fwdDist = ((matchedTrack.sb.s - matchedTrack.sa.s) % L + L) % L;
-                var bwdDist = L - fwdDist;
-                var goFwd = fwdDist <= bwdDist;
-                if (Math.abs(fwdDist - bwdDist) < L * 0.15 && lastTrackDir !== null) {
-                    goFwd = lastTrackDir;
-                }
-                lastTrackDir = goFwd;
-                pushSeg(sampleTrackArc(matchedTrack.tr, matchedTrack.sa.s, matchedTrack.sb.s, goFwd));
-                matchedSegments++;
-                trackSegments++;
-                continue;
-            }
-            lastTrackDir = null;
-
-            // 2. 否则在 OSM 路网图上做最短路吸附
-            var snapA = snapToGraph(a, graph, 35);
-            var snapB = snapToGraph(b, graph, 35);
-            if (snapA && snapB) {
-                var maxCost = Math.max(directDist * 3.5, directDist + 400);
-                var sp = shortestPathOnGraph(snapA, snapB, graph, maxCost);
-                if (sp && sp.length >= 2) {
-                    pushSeg(sp);
-                    matchedSegments++;
-                    continue;
-                }
-            }
-            // 3. 回退为原始直线段
-            pushSeg([a, b]);
-        }
-
-        var smoothed = smoothAndResampleXY(merged, spacingM, isClosedRequest);
-        var outLL = smoothed.map(graph.proj.toLL);
-        return {
-            points: outLL,
-            matchedSegments: matchedSegments,
-            trackSegments: trackSegments,
-            totalSegments: wXY.length - 1
-        };
-    }
-
-    function findNearestTrackPolygon(centerWgs, elements, spacingM) {
-        var graph = buildOsmGraph(elements, centerWgs);
-        var best = null;
-        var centerXY = { x: 0, y: 0 };
-        for (var i = 0; i < graph.closedTracks.length; i++) {
-            var tr = graph.closedTracks[i];
-            var snap = snapToTrack(centerXY, tr);
-            if (snap && (!best || snap.dist < best.dist)) {
-                best = { tr: tr, dist: snap.dist };
-            }
-        }
-        if (!best) return null;
-        var smoothed = smoothAndResampleXY(best.tr.ring, spacingM, true);
-        return {
-            name: best.tr.name,
-            lengthM: best.tr.length,
-            points: smoothed.map(graph.proj.toLL)
-        };
-    }
-
-    // ==================== 页面状态与 Leaflet 渲染 ====================
-    var mapStatus = document.getElementById('map-status');
-    var statusDiv = document.getElementById('status');
-    var coordinateList = document.getElementById('coordinate-list');
-    var autoFitEl = document.getElementById('auto-fit');
-    var spacingEl = document.getElementById('spacing-m');
-
-    // waypoints 保存人工点选的 BD09 控制点；fittedPoints 保存拟合后的 BD09 轨迹点
-    var waypoints = [];
-    var fittedPoints = null;
-    var map = null;
-    var markerLayer = null;
-    var lineLayer = null;
-    var leafletPromise = null;
-    var fittingInProgress = false;
-
-    function setMapStatus(text, error) {
-        mapStatus.textContent = text;
-        mapStatus.className = error ? 'warning' : '';
-    }
-    function setStatus(text, isWarning) {
-        statusDiv.textContent = text;
-        statusDiv.className = isWarning ? 'warning' : 'success';
-    }
-    function getSpacingM() {
-        var v = parseFloat(spacingEl.value);
-        return isFinite(v) ? Math.max(2, Math.min(20, v)) : 6;
-    }
-    function activeExportPoints() {
-        return (fittedPoints && fittedPoints.length >= 2) ? fittedPoints : waypoints;
-    }
-    function loadLeaflet() {
-        if (window.L) return Promise.resolve();
-        if (leafletPromise) return leafletPromise;
-        leafletPromise = new Promise(function (resolve, reject) {
-            var css = document.createElement('link');
-            css.rel = 'stylesheet';
-            css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-            document.head.appendChild(css);
-            var script = document.createElement('script');
-            script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-            script.onload = function () { window.L ? resolve() : reject(new Error('Leaflet')); };
-            script.onerror = function () { reject(new Error('Leaflet')); };
-            document.head.appendChild(script);
-        }).catch(function (error) { leafletPromise = null; throw error; });
-        return leafletPromise;
-    }
-
-    function refreshMapAndStats() {
-        var exportPts = activeExportPoints();
-        document.getElementById('waypoint-count').textContent = waypoints.length;
-        document.getElementById('export-count').textContent = exportPts.length;
-        document.getElementById('route-dist').textContent = (polylineDistance(exportPts) / 1000).toFixed(2) + ' km';
-        updateCoordinateList();
-
-        if (!map) return;
-        lineLayer.clearLayers();
-        markerLayer.clearLayers();
-
-        if (waypoints.length >= 2) {
-            var rawLL = waypoints.map(function (c) { var w = bd09ToWgs84(c.lng, c.lat); return [w.lat, w.lng]; });
-            L.polyline(rawLL, {
-                color: fittedPoints ? '#94a3b8' : '#0284c7',
-                weight: fittedPoints ? 2 : 3,
-                dashArray: fittedPoints ? '5, 6' : null,
-                opacity: fittedPoints ? 0.75 : 0.9
-            }).addTo(lineLayer);
-        }
-        if (fittedPoints && fittedPoints.length >= 2) {
-            var fitLL = fittedPoints.map(function (c) { var w = bd09ToWgs84(c.lng, c.lat); return [w.lat, w.lng]; });
-            L.polyline(fitLL, { color: '#059669', weight: 4.5, opacity: 0.95 }).addTo(lineLayer);
-        }
-        waypoints.forEach(function (coord, idx) {
-            var w = bd09ToWgs84(coord.lng, coord.lat);
-            var color = idx === 0 ? '#059669' : (idx === waypoints.length - 1 && waypoints.length > 1 ? '#dc2626' : '#0284c7');
-            var m = L.circleMarker([w.lat, w.lng], {
-                radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1
-            }).addTo(markerLayer);
-            m.bindTooltip('#' + (idx + 1) + '（点击删除）', { direction: 'top' });
-            m.on('click', function (e) {
-                L.DomEvent.stopPropagation(e);
-                removeCoordinate(idx);
-            });
-        });
-    }
-
-    function addCoordinate(lng, lat) {
-        waypoints.push({ lng: lng, lat: lat });
-        fittedPoints = null;
-        refreshMapAndStats();
-        if (autoFitEl.checked && waypoints.length >= 2) {
-            runOsmFit();
-        }
-    }
-    function removeCoordinate(index) {
-        if (index >= 0 && index < waypoints.length) {
-            waypoints.splice(index, 1);
-            fittedPoints = null;
-            refreshMapAndStats();
-            if (autoFitEl.checked && waypoints.length >= 2) runOsmFit();
-        }
-    }
-    function undoLastPoint() {
-        if (waypoints.length === 0) return;
-        waypoints.pop();
-        fittedPoints = null;
-        refreshMapAndStats();
-        setStatus('已撤销最后一个手选点。', false);
-    }
-    function resetFit() {
-        fittedPoints = null;
-        refreshMapAndStats();
-        setStatus('已清除拟合结果，当前保留原始手选控制点。', false);
-    }
-    function clearAllMarkers() {
-        waypoints = [];
-        fittedPoints = null;
-        refreshMapAndStats();
-        setStatus('所有坐标已清空。', false);
-    }
-
-    function computeBbox(wgsPts) {
-        var s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
-        for (var i = 0; i < wgsPts.length; i++) {
-            if (wgsPts[i].lat < s) s = wgsPts[i].lat;
-            if (wgsPts[i].lat > n) n = wgsPts[i].lat;
-            if (wgsPts[i].lng < w) w = wgsPts[i].lng;
-            if (wgsPts[i].lng > e) e = wgsPts[i].lng;
-        }
-        return { s: s, w: w, n: n, e: e };
-    }
-
-    function setButtonsBusy(busy) {
-        fittingInProgress = busy;
-        document.getElementById('btn-fit').disabled = busy;
-        document.getElementById('btn-track').disabled = busy;
-    }
-
-    function runOsmFit() {
-        if (fittingInProgress) return;
-        if (waypoints.length < 2) {
-            setStatus('请至少在地图上选择 2 个控制点后再拟合。', true);
-            return;
-        }
-        setButtonsBusy(true);
-        setStatus('正在从 OpenStreetMap (Overpass) 拉取道路与跑道数据…', false);
-        var wgsWaypoints = waypoints.map(function (c) { return bd09ToWgs84(c.lng, c.lat); });
-        fetchOverpassWays(computeBbox(wgsWaypoints)).then(function (elements) {
-            var res = fitRouteWithOsm(wgsWaypoints, elements, getSpacingM());
-            fittedPoints = res.points.map(function (p) { return wgs84ToBd09(p.lng, p.lat); });
-            refreshMapAndStats();
-            setStatus(
-                '✓ 拟合完成：' + res.matchedSegments + '/' + res.totalSegments + ' 段命中 OSM 路网' +
-                (res.trackSegments > 0 ? '（含 ' + res.trackSegments + ' 段操场跑道）' : '') +
-                '，平滑补点后共 ' + fittedPoints.length + ' 点。',
-                false
-            );
-        }).catch(function (err) {
-            setStatus('OSM 道路拟合失败：' + (err && err.message ? err.message : '网络异常') + '，可稍后重试或直接导出手选点。', true);
-        }).finally(function () {
-            setButtonsBusy(false);
-        });
-    }
-
-    function extractNearestTrack() {
-        if (fittingInProgress || !map) return;
-        setButtonsBusy(true);
-        setStatus('正在搜索当前视野中心附近的 OSM 操场跑道…', false);
-        var c = map.getCenter();
-        var centerWgs = { lng: c.lng, lat: c.lat };
-        var bbox = { s: c.lat - 0.004, w: c.lng - 0.0045, n: c.lat + 0.004, e: c.lng + 0.0045 };
-        fetchOverpassWays(bbox).then(function (elements) {
-            var track = findNearestTrackPolygon(centerWgs, elements, getSpacingM());
-            if (!track) {
-                setStatus('当前视野 500 m 内未找到 OSM 操场跑道（leisure=track），请把地图移到体育场上方重试。', true);
-                return;
-            }
-            fittedPoints = track.points.map(function (p) { return wgs84ToBd09(p.lng, p.lat); });
-            // 同步抽取 4 个关键点作为参考标记
-            waypoints = [];
-            var step = Math.max(1, Math.floor(fittedPoints.length / 4));
-            for (var k = 0; k < fittedPoints.length && waypoints.length < 4; k += step) {
-                waypoints.push(fittedPoints[k]);
-            }
-            refreshMapAndStats();
-            var bounds = L.latLngBounds(track.points.map(function (p) { return [p.lat, p.lng]; }));
-            map.fitBounds(bounds.pad(0.2));
-            setStatus(
-                '✓ 已提取 ' + track.name + '（单圈约 ' + Math.round(track.lengthM) + ' m，平滑补点 ' + fittedPoints.length + ' 点）。',
-                false
-            );
-        }).catch(function (err) {
-            setStatus('拉取 OSM 操场跑道失败：' + (err && err.message ? err.message : '网络异常'), true);
-        }).finally(function () {
-            setButtonsBusy(false);
-        });
-    }
-
-    function updateCoordinateList() {
-        coordinateList.innerHTML = '';
-        if (waypoints.length === 0) {
-            coordinateList.innerHTML = '<div style="text-align: center; color: #64748b; padding: 16px;">点击地图开始采集坐标...</div>';
-            return;
-        }
-        waypoints.forEach(function (coord, index) {
-            var row = document.createElement('div');
-            row.className = 'coord-item';
-            var info = document.createElement('span');
-            info.textContent = '#' + (index + 1) + '  ' + coord.lng.toFixed(6) + ', ' + coord.lat.toFixed(6);
-            var del = document.createElement('button');
-            del.className = 'coord-del';
-            del.textContent = '删除';
-            del.onclick = function () { removeCoordinate(index); };
-            row.appendChild(info);
-            row.appendChild(del);
-            coordinateList.appendChild(row);
-        });
-    }
-
-    function exportCoordinates() {
-        var exportPts = activeExportPoints();
-        if (exportPts.length < 2) {
-            alert('请至少选择 2 个坐标点！');
-            return;
-        }
-        var coordText = exportPts.map(function (c) { return c.lng + ',' + c.lat; }).join('\n') + '\n';
-        var blob = new Blob([coordText], { type: 'text/plain' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = 'custom_route.txt';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        setStatus('✓ 已下载 custom_route.txt（' + exportPts.length + ' 个点' + (fittedPoints ? '，OSM 拟合补点' : '，原始手选') + '）。回到软件点击“导入 TXT”即可。', false);
-    }
-
-    function initOsmMap() {
-        loadLeaflet().then(function () {
-            var center = bd09ToWgs84(CENTER_BD09.lng, CENTER_BD09.lat);
-            map = L.map('map').setView([center.lat, center.lng], 16);
-            lineLayer = L.layerGroup().addTo(map);
-            markerLayer = L.layerGroup().addTo(map);
-            var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19,
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-                errorTileUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="256" height="256"%3E%3Crect width="256" height="256" fill="%23e7eee8"/%3E%3C/svg%3E'
-            });
-            var tileFailed = false;
-            tiles.on('loading', function () { tileFailed = false; setMapStatus('正在加载 OpenStreetMap 底图…', false); });
-            tiles.on('tileerror', function () { tileFailed = true; setMapStatus('底图瓦片加载受限，仍可编辑或尝试 OSM 拟合。', true); });
-            tiles.on('load', function () { if (!tileFailed) setMapStatus('OpenStreetMap 底图已加载', false); });
-            tiles.addTo(map);
-            map.on('click', function (e) {
-                var b = wgs84ToBd09(e.latlng.lng, e.latlng.lat);
-                addCoordinate(b.lng, b.lat);
-            });
-            refreshMapAndStats();
-        }).catch(function () {
-            setMapStatus('OpenStreetMap (Leaflet) 加载失败，请检查网络连接。', true);
-        });
-    }
-
-    initOsmMap();
-    </script>
+    render();
+  </script>
 </body>
 </html>

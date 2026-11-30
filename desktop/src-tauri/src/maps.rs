@@ -138,22 +138,13 @@ fn serve(
     }
 }
 
-/// 预览页只加载 Leaflet 与 OpenStreetMap 瓦片，不发起额外网络请求。
+/// 预览页与规划器均只加载 Leaflet 与 OpenStreetMap 瓦片，几何拟合完全本地离线计算，
+/// 不发起外部数据请求，也不放行百度域名或 'unsafe-eval'。
 const OSM_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
 script-src 'unsafe-inline' https://unpkg.com; \
 style-src 'unsafe-inline' https://unpkg.com; \
 img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org; \
 font-src https://unpkg.com; \
-base-uri 'none'; form-action 'none'";
-
-/// 规划器仅使用 OpenStreetMap + Leaflet，并放行 Overpass API 公共镜像用于拉取
-/// OSM 操场跑道与道路几何数据以进行选点吸附拟合与补点。
-const PLANNER_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
-script-src 'unsafe-inline' https://unpkg.com; \
-style-src 'unsafe-inline' https://unpkg.com; \
-img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org; \
-font-src https://unpkg.com; \
-connect-src https://overpass-api.de https://overpass.kumi.systems https://lz4.overpass-api.de; \
 base-uri 'none'; form-action 'none'";
 
 /// 预览页要嵌进应用 WebView。Windows 上是 http(s)://tauri.localhost，其余平台
@@ -166,8 +157,7 @@ fn content_security_policy(name: Option<&str>) -> String {
         Some("preview") => {
             format!("{OSM_CONTENT_SECURITY_POLICY}; frame-ancestors {PREVIEW_FRAME_ANCESTORS}")
         }
-        Some(_) => format!("{PLANNER_CONTENT_SECURITY_POLICY}; frame-ancestors 'none'"),
-        None => format!("{OSM_CONTENT_SECURITY_POLICY}; frame-ancestors 'none'"),
+        _ => format!("{OSM_CONTENT_SECURITY_POLICY}; frame-ancestors 'none'"),
     }
 }
 
@@ -219,7 +209,7 @@ mod tests {
         assert!(response.contains("Referrer-Policy: strict-origin-when-cross-origin\r\n"));
         assert!(response.contains("Content-Security-Policy: default-src 'none';"));
         assert!(response.contains("script-src 'unsafe-inline' https://unpkg.com"));
-        assert!(response.contains("connect-src https://overpass-api.de"));
+        assert!(!response.contains("overpass-api.de"));
         assert!(!response.contains("api.map.baidu.com"));
         assert!(!response.contains("bdimg.com"));
         assert!(!response.contains("'unsafe-eval'"));

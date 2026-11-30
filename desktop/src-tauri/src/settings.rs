@@ -19,6 +19,8 @@ pub struct Settings {
     pub route: String,
     /// 上传时跳过学期日历里已有记录的日期。
     pub skip_existing: bool,
+    /// 生成与预览前自动对路线做本地几何智能拟合（操场跑道椭圆拟合 / 道路转弯圆角补点）。
+    pub smart_fit: bool,
     /// 记录当前的次数 / 距离是客户端按学期缺口自动填的，不是用户手改的。
     pub plan_auto: bool,
 }
@@ -32,6 +34,7 @@ impl Default for Settings {
             time: "08:00:00".into(),
             route: "default".into(),
             skip_existing: true,
+            smart_fit: false,
             plan_auto: false,
         }
     }

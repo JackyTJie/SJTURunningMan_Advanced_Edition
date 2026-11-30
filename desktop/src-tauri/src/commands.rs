@@ -38,6 +38,15 @@ struct PreviewInputs {
     date: String,
     time: String,
     route: String,
+    smart_fit: bool,
+}
+
+fn prepared_points(points: &[Point], smart_fit: bool) -> Vec<Point> {
+    if smart_fit {
+        route::smart_fit(points, 6.0).0
+    } else {
+        points.to_vec()
+    }
 }
 
 pub struct AppState {
@@ -138,6 +147,7 @@ pub struct SettingsView {
     time: String,
     route: String,
     skip_existing: bool,
+    smart_fit: bool,
 }
 
 impl From<&Settings> for SettingsView {
@@ -149,6 +159,7 @@ impl From<&Settings> for SettingsView {
             time: value.time.clone(),
             route: value.route.clone(),
             skip_existing: value.skip_existing,
+            smart_fit: value.smart_fit,
         }
     }
 }
@@ -433,6 +444,8 @@ pub struct PreviewRequest {
     date: String,
     time: String,
     route: String,
+    #[serde(default)]
+    smart_fit: bool,
 }
 
 impl PreviewRequest {
@@ -443,6 +456,7 @@ impl PreviewRequest {
             date: self.date.clone(),
             time: self.time.clone(),
             route: self.route.clone(),
+            smart_fit: self.smart_fit,
         }
     }
 
@@ -460,6 +474,8 @@ pub struct SettingsInput {
     time: String,
     route: String,
     skip_existing: bool,
+    #[serde(default)]
+    smart_fit: bool,
 }
 
 #[derive(Deserialize)]
@@ -471,6 +487,8 @@ pub struct TaskRequest {
     time: String,
     route: String,
     skip_existing: bool,
+    #[serde(default)]
+    smart_fit: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -571,8 +589,9 @@ pub fn preview_route(
     let config = request.config()?;
     let mut app = lock(&state)?;
     let (_, route) = app.route_by_name(&request.route)?;
+    let source = prepared_points(&route.points, request.smart_fit);
     let data = task::generate(
-        &route.points,
+        &source,
         &config,
         "preview",
         chrono::Utc::now().timestamp_millis(),
@@ -646,6 +665,7 @@ pub fn save_settings(
             time: settings.time,
             route: settings.route,
             skip_existing: settings.skip_existing,
+            smart_fit: settings.smart_fit,
             plan_auto,
         },
     )
@@ -691,12 +711,21 @@ pub fn preview_map(
     let points = match app.preview.as_ref().filter(|_| fresh) {
         Some(data) => data.points.clone(),
         None => {
-            let distance = request.distance.parse::<f64>().map_err(|_| "距离无效")?;
-            if !(settings::MIN_DISTANCE_KM..=settings::MAX_DISTANCE_KM).contains(&distance) {
-                return Err("距离应在 1.20–5.00 km 之间".into());
-            }
-            // 预览缓存缺失时按上传同一口径重采样：不加固定距离补偿。
-            route::resample(&route::corrected(&route.points), distance * 1_000.0, 10.0)?
+            let config = request.config().or_else(|_| {
+                RunConfig::parse("1", &request.distance, &settings::yesterday(), "08:00:00")
+            })?;
+            let source = prepared_points(&route.points, request.smart_fit);
+            let data = task::generate(
+                &source,
+                &config,
+                "preview",
+                chrono::Utc::now().timestamp_millis(),
+                &serde_json::json!({}),
+            )?;
+            let pts = data.points.clone();
+            app.preview = Some(data);
+            app.preview_inputs = Some(request.inputs());
+            pts
         }
     };
     let html = route::preview_html(&points, &route.name);
@@ -1345,8 +1374,9 @@ pub fn start_task(
         date: request.date,
         time: request.time,
         route: request.route,
+        smart_fit: request.smart_fit,
     };
-    let points = route.points;
+    let points = prepared_points(&route.points, request.smart_fit);
     drop(app_state);
     let worker = app.clone();
     std::thread::spawn(move || {

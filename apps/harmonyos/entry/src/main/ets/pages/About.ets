@@ -99,40 +99,53 @@ export struct AboutPage {
     NavDestination() {
       Scroll() {
         Column({ space: 16 }) {
-          // ===== 头部：Logo + 名称 + 版本徽标 =====
-          Column({ space: 12 }) {
-            Column() {
+          // ===== 卡片 1：应用信息 =====
+          Column({ space: 10 }) {
+            Row({ space: 12 }) {
               Image($r('app.media.app_icon'))
-                .width(96)
-                .height(96)
-                .borderRadius(16)
+                .width(56)
+                .height(56)
+                .borderRadius(14)
                 .objectFit(ImageFit.Cover)
+              Column({ space: 4 }) {
+                Row({ space: 8 }) {
+                  Text('SJTU RunningMan')
+                    .fontSize(18)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('app.color.text_primary'))
+                  Text(`v${AppConfig.VERSION_NAME}`)
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.brand_on_primary_container'))
+                    .backgroundColor($r('app.color.brand_primary_container'))
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .borderRadius(8)
+                }
+                .alignItems(VerticalAlign.Center)
+                Text('HarmonyOS · ArkTS · ArkUI')
+                  .fontSize(12)
+                  .fontColor($r('app.color.text_secondary'))
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
             }
-            .width(96)
-            .height(96)
-            .borderRadius(16)
-
-            Row({ space: 8 }) {
-              Text('交我润')
-                .fontSize(22)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.text_primary'))
-              Text(`v${AppConfig.VERSION_NAME}`)
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.brand_on_primary_container'))
-                .backgroundColor($r('app.color.brand_primary_container'))
-                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                .borderRadius(8)
-            }
+            .width('100%')
             .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Center)
 
-          // ===== 免责声明 =====
-          Column({ space: 8 }) {
-            Text(AppConfig.DISCLAIMER_TEXT)
+            Text('面向上海交通大学校园跑的研究与学习工具。离线生成并预览轨迹，登录后按计划上传。')
+              .fontSize(12)
+              .lineHeight(18)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+
+            Divider().color($r('app.color.outline_variant'))
+
+            Text(AppConfig.CREDITS)
+              .fontSize(12)
+              .lineHeight(18)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+            Text(AppConfig.HARMONYOS_CREDITS)
               .fontSize(12)
               .lineHeight(18)
               .fontColor($r('app.color.text_secondary'))
@@ -145,35 +158,11 @@ export struct AboutPage {
           .border({ width: 1, color: $r('app.color.outline_variant') })
           .alignItems(HorizontalAlign.Start)
 
-          // ===== 署名 =====
-          Column({ space: 8 }) {
-            Text('项目信息')
-              .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-            Text(AppConfig.CREDITS)
-              .fontSize(12)
-              .lineHeight(20)
-              .fontColor($r('app.color.text_secondary'))
-              .width('100%')
-            Text(AppConfig.HARMONYOS_CREDITS)
-              .fontSize(12)
-              .lineHeight(20)
-              .fontColor($r('app.color.text_secondary'))
-              .width('100%')
-          }
-          .width('100%')
-          .padding(16)
-          .borderRadius(16)
-          .backgroundColor($r('app.color.card_surface'))
-          .border({ width: 1, color: $r('app.color.outline_variant') })
-          .alignItems(HorizontalAlign.Start)
-
-          // ===== 检查更新 =====
-          Column({ space: 12 }) {
+          // ===== 卡片 2：更新与社区 =====
+          Column({ space: 10 }) {
             Row({ space: 10 }) {
-              Text('版本更新')
-                .fontSize(14)
+              Text('更新与社区')
+                .fontSize(15)
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_primary'))
                 .layoutWeight(1)
@@ -186,12 +175,12 @@ export struct AboutPage {
                       .color($r('app.color.brand_primary'))
                   }
                   Text(this.checking ? '检查中…' : '检查更新')
-                    .fontSize(14)
+                    .fontSize(13)
                     .fontColor($r('app.color.brand_primary'))
                 }
               }
-              .height(36)
-              .borderRadius(18)
+              .height(34)
+              .borderRadius(17)
               .backgroundColor(Color.Transparent)
               .border({ width: 1, color: $r('app.color.brand_primary') })
               .padding({ left: 14, right: 14 })
@@ -203,12 +192,26 @@ export struct AboutPage {
             .width('100%')
             .alignItems(VerticalAlign.Center)
 
-            if (this.result !== undefined) {
-              Text(this.resultText())
-                .fontSize(12)
-                .fontColor(this.resultColor())
-                .width('100%')
+            Text(this.result !== undefined ? this.resultText() : '按需检查更新，启动时不请求网络。')
+              .fontSize(12)
+              .fontColor(this.result !== undefined ? this.resultColor() : $r('app.color.text_secondary'))
+              .width('100%')
+
+            Text('检查更新只读取 GitHub Releases，不会自动下载或安装。')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+
+            Divider().color($r('app.color.outline_variant'))
+
+            Row({ space: 10 }) {
+              this.LinkButton('GitHub', AppConfig.GITHUB_REPO_URL)
+              this.LinkButton('水源社区', AppConfig.SHUIYUAN_TOPIC_URL)
+              if (this.hasUpdate()) {
+                this.LinkButton('下载', this.downloadUrl())
+              }
             }
+            .width('100%')
           }
           .width('100%')
           .padding(16)
@@ -217,24 +220,29 @@ export struct AboutPage {
           .border({ width: 1, color: $r('app.color.outline_variant') })
           .alignItems(HorizontalAlign.Start)
 
-          // ===== 链接 =====
-          Row({ space: 10 }) {
-            this.LinkButton('仓库', AppConfig.GITHUB_REPO_URL)
-            this.LinkButton('水源', AppConfig.SHUIYUAN_TOPIC_URL)
-            if (this.hasUpdate()) {
-              this.LinkButton('下载', this.downloadUrl())
-            }
+          // ===== 卡片 3：使用须知与隐私 =====
+          Column({ space: 8 }) {
+            Text('使用须知与隐私')
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text(
+              '• 请遵守学校规定，不得将本软件用于伪造运动数据或规避体育锻炼要求。\n' +
+              '• 开始任务前先预览实际轨迹，确认距离、起终点与路线连续性。\n' +
+              '• 路线预览与自定义路线规划均使用 OpenStreetMap 在线底图；内置路线不可删除。\n' +
+              '• 账号、密码与会话凭据仅在本地使用或保存在内存中，不会上传至第三方服务器。'
+            )
+              .fontSize(12)
+              .lineHeight(19)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
           }
           .width('100%')
-          .justifyContent(FlexAlign.Center)
-
-          Text('本项目仅供学习、研究和技术测试，请勿用于伪造运动数据或规避体育锻炼要求。')
-            .fontSize(12)
-            .lineHeight(18)
-            .fontColor($r('app.color.text_secondary'))
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .padding({ left: 8, right: 8 })
+          .padding(16)
+          .borderRadius(16)
+          .backgroundColor($r('app.color.card_surface'))
+          .border({ width: 1, color: $r('app.color.outline_variant') })
+          .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
         // NavDestination 自带标题栏在布局中占位（不是悬浮层），内容只需常规内边距。

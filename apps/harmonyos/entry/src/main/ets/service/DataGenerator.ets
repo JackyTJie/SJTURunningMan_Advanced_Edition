@@ -237,7 +237,7 @@ export class DataGenerator {
         const forwardSigma = rng.range(0.35, 0.7);
         const skip = rng.range(0.22, 0.33);
         const phase = Math.floor(rng.range(0, 1000));
-        const firstDelay = rng.unit() < 0.3 ? Math.floor(rng.range(150, 450) + 0.5) : 0;
+        const firstDelay = rng.unit() < 0.3 ? Math.floor(rng.range(150, 320) + 0.5) : 0;
         const turnCoeff = rng.range(0.12, 0.22);
         const slow = rng.unit() < 0.2;
         const slowAt = rng.range(0.4, 0.6) * stopGoal;
@@ -329,8 +329,8 @@ export class DataGenerator {
                     jitter = firstDelay;
                 }
                 else {
-                    const scale = rng.unit() < 0.95 ? 7 : 28;
-                    jitter = Math.floor(DataGenerator.clamp(scale * rng.normal(), -65, 65) + 0.5);
+                    const scale = rng.unit() < 0.95 ? 7 : 24;
+                    jitter = Math.floor(DataGenerator.clamp(scale * rng.normal(), -55, 55) + 0.5);
                 }
                 const p = new GpsPoint(Math.floor((origin.lon + filtered.x / scaleX) * 1e7 + 0.5) / 1e7, Math.floor((origin.lat + filtered.y / scaleY) * 1e7 + 0.5) / 1e7);
                 samples.push(new Sample(p, startTimeMs + phase + n * 1000 + jitter, reported));

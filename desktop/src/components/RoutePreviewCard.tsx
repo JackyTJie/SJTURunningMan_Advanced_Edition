@@ -30,7 +30,12 @@ export function RoutePreviewCard({
   onDelete,
 }: RoutePreviewCardProps) {
   const live = useLiveRoute(route?.points ?? EMPTY_POINTS, distanceKm);
-  const points = distanceKm !== undefined ? live.points : preview?.points ?? route?.points ?? EMPTY_POINTS;
+  const useSimulated = Boolean(preview && !stale && preview.points.length >= 2);
+  const points = useSimulated
+    ? preview!.points
+    : distanceKm !== undefined
+      ? live.points
+      : route?.points ?? EMPTY_POINTS;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const postTheme = () => {
     if (!mapUrl) return;
@@ -41,14 +46,23 @@ export function RoutePreviewCard({
   };
   const syncMap = () => {
     if (!mapUrl) return;
-    frameRef.current?.contentWindow?.postMessage({ type: 'sjturm-route-update', points, bounds: distanceKm !== undefined ? live.bounds : undefined }, new URL(mapUrl).origin);
+    frameRef.current?.contentWindow?.postMessage(
+      { type: 'sjturm-route-update', points, bounds: !useSimulated && distanceKm !== undefined ? live.bounds : undefined },
+      new URL(mapUrl).origin,
+    );
     postTheme();
   };
-  const distance = distanceKm !== undefined ? distanceKm : preview ? preview.distanceM / 1000 : route?.distanceKm ?? 0;
+  const distance = useSimulated
+    ? preview!.distanceM / 1000
+    : distanceKm !== undefined
+      ? distanceKm
+      : route?.distanceKm ?? 0;
   const pointCount = points.length;
-  const jumpSegments = distanceKm !== undefined
-    ? points.flatMap((p, i) => i > 0 && meters(points[i - 1], p) > 150 ? [i] : [])
-    : preview?.jumpSegments ?? route?.jumpSegments ?? [];
+  const jumpSegments = useSimulated
+    ? preview!.jumpSegments
+    : distanceKm !== undefined
+      ? points.flatMap((p, i) => i > 0 && meters(points[i - 1], p) > 150 ? [i] : [])
+      : route?.jumpSegments ?? [];
   const jumpCount = jumpSegments.length;
   const [mapUrl, setMapUrl] = useState<string | null>(null);
   const [mapNotice, setMapNotice] = useState<string | null>(null);

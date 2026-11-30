@@ -214,7 +214,7 @@ enum DataGenerator {
     let forwardSigma = rng.range(0.35, 0.7)
     let skip = rng.range(0.22, 0.33)
     let phase = Int64(floor(rng.range(0.0, 1000.0)))
-    let firstDelay: Int64 = rng.unit() < 0.3 ? Int64(floor(rng.range(150.0, 450.0) + 0.5)) : 0
+    let firstDelay: Int64 = rng.unit() < 0.3 ? Int64(floor(rng.range(150.0, 320.0) + 0.5)) : 0
     let turnCoeff = rng.range(0.12, 0.22)
     let slow = rng.unit() < 0.2
     let slowAt = rng.range(0.4, 0.6) * stopGoal
@@ -304,8 +304,8 @@ enum DataGenerator {
         if n == 0 {
           jitter = firstDelay
         } else {
-          let scale = rng.unit() < 0.95 ? 7.0 : 28.0
-          jitter = Int64(floor(clamp(scale * rng.normal(), -65.0, 65.0) + 0.5))
+          let scale = rng.unit() < 0.95 ? 7.0 : 24.0
+          jitter = Int64(floor(clamp(scale * rng.normal(), -55.0, 55.0) + 0.5))
         }
         let p = Coord(
           lon: floor((origin.lon + filtered.x / scaleX) * 1e7 + 0.5) / 1e7,

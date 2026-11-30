@@ -273,7 +273,7 @@ pub(crate) fn generate(
     let skip = rng.range(0.22, 0.33);
     let phase = rng.range(0.0, 1000.0).floor() as i64;
     let first_delay = if rng.unit() < 0.3 {
-        (rng.range(150.0, 450.0) + 0.5).floor() as i64
+        (rng.range(150.0, 320.0) + 0.5).floor() as i64
     } else {
         0
     };
@@ -389,8 +389,8 @@ pub(crate) fn generate(
             let jitter = if n == 0 {
                 first_delay
             } else {
-                let scale = if rng.unit() < 0.95 { 7.0 } else { 28.0 };
-                ((scale * rng.normal()).clamp(-65.0, 65.0) + 0.5).floor() as i64
+                let scale = if rng.unit() < 0.95 { 7.0 } else { 24.0 };
+                ((scale * rng.normal()).clamp(-55.0, 55.0) + 0.5).floor() as i64
             };
             let p = Point {
                 lon: ((origin.lon + x / scale_x) * 1e7).round() / 1e7,

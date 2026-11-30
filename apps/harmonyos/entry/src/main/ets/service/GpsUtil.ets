@@ -54,10 +54,9 @@ export class GpsUtil {
     return count;
   }
 
-  /** 同步读取内置默认路线 rawfile 文本（rawfile/route_coordinates.txt） */
-  static readDefaultRouteTextSync(context: common.Context): string {
+  static readRawRouteTextSync(context: common.Context, fileName: string): string {
     try {
-      const content: Uint8Array = context.resourceManager.getRawFileContentSync('route_coordinates.txt');
+      const content: Uint8Array = context.resourceManager.getRawFileContentSync(fileName);
       const decoder = util.TextDecoder.create('utf-8');
       return decoder.decodeToString(content);
     } catch (e) {
@@ -65,13 +64,17 @@ export class GpsUtil {
     }
   }
 
-  /**
-   * 异步读取内置默认路线坐标
-   * 等价 Android GpsUtil.readCoordinates(context)
-   */
-  static async readDefaultCoordinates(context: common.Context): Promise<GpsPoint[]> {
-    const text = GpsUtil.readDefaultRouteTextSync(context);
+  static readDefaultRouteTextSync(context: common.Context): string {
+    return GpsUtil.readRawRouteTextSync(context, 'route_coordinates.txt');
+  }
+
+  static async readRawCoordinates(context: common.Context, fileName: string): Promise<GpsPoint[]> {
+    const text = GpsUtil.readRawRouteTextSync(context, fileName);
     return GpsUtil.parseCoordinates(text);
+  }
+
+  static async readDefaultCoordinates(context: common.Context): Promise<GpsPoint[]> {
+    return GpsUtil.readRawCoordinates(context, 'route_coordinates.txt');
   }
 
   /** 从沙箱文件读取坐标，等价 Android GpsUtil.readCoordinatesFromFile(file) */

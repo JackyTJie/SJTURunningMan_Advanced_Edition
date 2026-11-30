@@ -135,7 +135,7 @@ object DataGenerator {
         val alpha=rng.range(0.06,0.10); val sigma=rng.range(0.14,0.20); val cadence=min(rng.range(2.68,2.95),base/1.03-0.24*(base-3.0))
         val lateralSigma=rng.range(0.8,1.4); val forwardSigma=rng.range(0.35,0.7)
         val skip=rng.range(0.22,0.33); val phase=floor(rng.range(0.0,1000.0)).toLong()
-        val firstDelay=if (rng.unit()<0.3) floor(rng.range(150.0,450.0)+0.5).toLong() else 0L
+        val firstDelay=if (rng.unit()<0.3) floor(rng.range(150.0,320.0)+0.5).toLong() else 0L
         val turnCoeff=rng.range(0.12,0.22); val slow=rng.unit()<0.2; val slowAt=rng.range(0.4,0.6)*stopGoal
         val slowFor=floor(rng.range(6.0,13.0)); val slowSpeed=rng.range(1.4,1.9)
         var slowStarted: Double?=null; var cooling: Pair<Double,Double>?=null
@@ -178,7 +178,7 @@ object DataGenerator {
                 0.15*history[0].y+0.70*history[1].y+0.15*observation.y)
             history[0]=history[1]; history[1]=observation
             if (n==next) {
-                val jitter=if (n==0) firstDelay else { val scale=if (rng.unit()<0.95) 7.0 else 28.0; floor((scale*rng.normal()).coerceIn(-65.0,65.0)+0.5).toLong() }
+                val jitter=if (n==0) firstDelay else { val scale=if (rng.unit()<0.95) 7.0 else 24.0; floor((scale*rng.normal()).coerceIn(-55.0,55.0)+0.5).toLong() }
                 val p=(floor((origin.first+filtered.x/scaleX)*1e7+0.5)/1e7) to (floor((origin.second+filtered.y/scaleY)*1e7+0.5)/1e7)
                 samples.add(Sample(p,startTimeMs+phase+n*1000L+jitter,reported))
                 val state=classify(samples,rules); val i=samples.lastIndex; samples[i].state=state
