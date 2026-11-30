@@ -6,6 +6,7 @@ import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class RouteManager(private val context: Context) {
 
@@ -55,15 +56,12 @@ class RouteManager(private val context: Context) {
     suspend fun saveCustomRoute(name: String, coordinates: List<Pair<Double, Double>>): RouteInfo? = withContext(Dispatchers.IO) {
         if (name.isBlank() || coordinates.isEmpty()) return@withContext null
 
-        // 生成唯一文件名
-        val fileName = "${name}_${System.currentTimeMillis()}.txt"
-        val routeFile = File(routesDir, fileName)
+        val routeId = UUID.randomUUID().toString()
+        val routeFile = File(routesDir, "$routeId.txt")
 
-        // 保存坐标到文件
         val success = routeFile.writeCoordinates(coordinates)
         if (!success) return@withContext null
 
-        val routeId = routeFile.nameWithoutExtension
         val newRoute = RouteInfo(
             id = routeId,
             name = name,
@@ -72,7 +70,6 @@ class RouteManager(private val context: Context) {
             pointCount = coordinates.size
         )
 
-        // 更新自定义路线列表
         val currentRoutes = getCustomRoutes().toMutableList()
         currentRoutes.add(newRoute)
         saveRouteList(currentRoutes)
@@ -80,14 +77,14 @@ class RouteManager(private val context: Context) {
         return@withContext newRoute
     }
 
-    // 删除自定义路线
     suspend fun deleteRoute(routeId: String): Boolean = withContext(Dispatchers.IO) {
         val currentRoutes = getCustomRoutes().toMutableList()
         val routeToDelete = currentRoutes.find { it.id == routeId } ?: return@withContext false
 
-        // 删除文件
         val file = File(routeToDelete.filePath)
-        if (file.exists()) file.delete()
+        if (file.exists() && file.canonicalFile.parentFile == routesDir.canonicalFile) {
+            file.delete()
+        }
 
         // 更新列表
         currentRoutes.remove(routeToDelete)

@@ -48,6 +48,7 @@ object DataGenerator {
     private const val TRACK_POINT_DECIMAL_PLACES = 7
 
     private const val MIN_SEGMENT_POINTS = 5
+    private const val MAX_EXPANSION_POINTS = 100_000
 
     fun correct(coordinates: List<LngLat>): List<LngLat> =
         coordinates.map { (lon, lat) -> (lon + OFFSET_LON) to (lat + OFFSET_LAT) }
@@ -201,11 +202,20 @@ object DataGenerator {
             detailed.add(original[i + 1])
         }
 
+        if (detailed.size > MAX_EXPANSION_POINTS) {
+            error("路线点间距过小，加密后点数超过上限，请重新设计路线")
+        }
         val singleLoop = routeDistance(detailed)
         val startEndDistance = GpsUtil.haversineDistance(
             detailed.first().second, detailed.first().first,
             detailed.last().second, detailed.last().first
         )
+        val estimatedPoints = if (singleLoop > 0.0) {
+            ((compensatedTarget / singleLoop).toLong() + 1L) * detailed.size
+        } else detailed.size.toLong()
+        if (estimatedPoints > MAX_EXPANSION_POINTS) {
+            error("路线过短，扩展到目标距离所需轨迹点超过上限，请重新设计路线")
+        }
 
         if (singleLoop > compensatedTarget) {
             log(

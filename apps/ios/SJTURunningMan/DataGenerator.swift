@@ -33,6 +33,7 @@ enum DataGenerator {
     private static let trackPointDecimalPlaces = 7
 
     private static let minSegmentPoints = 5
+    private static let maxExpansionPoints = 100_000
 
     // MARK: - 坐标工具
 
@@ -190,11 +191,17 @@ enum DataGenerator {
             detailed.append(original[i + 1])
         }
 
+        if detailed.count > maxExpansionPoints {
+            return Array(detailed.prefix(maxExpansionPoints))
+        }
         let singleLoop = routeDistance(detailed)
         let startEndDistance = GpsUtil.haversineDistance(
             lat1: detailed.first!.lat, lon1: detailed.first!.lon,
             lat2: detailed.last!.lat, lon2: detailed.last!.lon
         )
+        if singleLoop > 0 && Int((compensatedTarget / singleLoop) + 1) * detailed.count > maxExpansionPoints {
+            return detailed
+        }
 
         if singleLoop > compensatedTarget {
             log(.warn, "单次路径长度 \(fmt(singleLoop))m 超过目标 \(fmt(targetDistanceM))m，自动削减至目标距离")

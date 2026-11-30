@@ -205,17 +205,39 @@ class ApiService(private val context: Context? = null) {
 
         val response = client.newCall(builder.build()).execute()
         val respBody = response.body?.string() ?: ""
-        Log.d(TAG, "upload code=${response.code} body=${respBody.take(200)}")
+        Log.d(TAG, "upload code=${response.code}")
 
         if (isJAccountLoginPage(respBody) || response.code == 403 || response.code == 401) {
             return@withContext UploadResult(false, "cookie已过期，需要重新登录", true)
         }
         try {
-            val resMap = Gson().fromJson(respBody, Map::class.java)
-            val code = (resMap?.get("code") as? Double)?.toInt() ?: -1
-            UploadResult(code == 0, resMap?.get("message")?.toString() ?: "未知错误", false)
+            val element = Gson().fromJson(respBody, JsonElement::class.java)
+            val obj = element.asObjectOrNull()
+            val codeEl = obj?.get("code")
+            val accepted = isUploadAccepted(obj?.get("data"))
+            val codeZero = codeEl != null && !codeEl.isJsonNull && isZeroCode(codeEl)
+            val message = obj?.get("message")?.takeIf { it.isJsonPrimitive }?.asString ?: "上传未成功"
+            UploadResult(codeZero && accepted, if (codeZero && accepted) message else "上传未成功（code=${codeEl ?: "未知"}）", false)
         } catch (e: Exception) {
-            UploadResult(false, respBody.take(200), false)
+            UploadResult(false, "服务器返回了无法解析的数据", false)
+        }
+    }
+
+    private fun isUploadAccepted(data: JsonElement?): Boolean {
+        if (data == null || data.isJsonNull) return false
+        return when {
+            data.isJsonPrimitive -> {
+                val p = data.asJsonPrimitive
+                when {
+                    p.isBoolean -> p.asBoolean
+                    p.isNumber -> p.asDouble != 0.0
+                    p.isString -> p.asString.isNotEmpty()
+                    else -> false
+                }
+            }
+            data.isJsonArray -> data.asJsonArray.size() > 0
+            data.isJsonObject -> data.asJsonObject.size() > 0
+            else -> false
         }
     }
 

@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { GpsPoint, RouteInfo } from '../model/RouteInfo';
 import { GpsUtil } from './GpsUtil';
+import { uuidV4 } from '../utils/FormatUtil';
 
 /**
  * 路线管理
@@ -114,8 +115,7 @@ export class RouteManager {
       return null;
     }
 
-    // 生成唯一文件名
-    const fileName = `${name}_${Date.now()}.txt`;
+    const fileName = `${uuidV4()}.txt`;
     const routeFilePath = `${this.routesDirPath}/${fileName}`;
 
     // 保存坐标到文件
