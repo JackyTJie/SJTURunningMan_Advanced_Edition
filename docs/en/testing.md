@@ -29,7 +29,7 @@ Existing cases:
 
 | File | Coverage |
 | --- | --- |
-| `app/src/test/java/com/sjtu/runner/data/DataGeneratorTest.kt` | Route distance correction, truncate mode reaching target, full-loop mode, over-long route truncation, pace clamped to rules, payload matching the upload schema |
+| `app/src/test/java/com/sjtu/runner/data/DataGeneratorTest.kt` | Route distance correction, truncate mode reaching target, full-loop mode, over-long route truncation, seconds/km pace and segment contract, invalid-input rejection, complete seeded point-stream agreement across platforms |
 | `app/src/test/java/com/sjtu/runner/update/UpdateCheckerTest.kt` | Version parsing (prefix / prerelease), newer tag detected, older/equal ignored |
 | `app/src/test/java/com/sjtu/runner/stats/SemesterStatsTest.kt` | Semester range validity, calendar week splitting (Monday-first, month title only on the first row), counted / invalid / no-run states and "counted is never overwritten", completion-rate and kilometre formatting, plan derived from the semester gap |
 | `app/src/test/java/com/sjtu/runner/stats/RunScheduleTest.kt` | Continuous backwards generation when skipping is off, already-recorded days moved earlier with the count unchanged when it is on, the 120-day and semester-start bounds, skipped-day log wording |
@@ -111,7 +111,7 @@ node desktop/e2e/screenshot.mjs                                 # screenshots in
 - [ ] Runs 0 / 31, distance NaN / 0 / 1.19 / 5.01 / 6, malformed date are rejected; the start time can only be chosen through the picker and is always valid.
 - [ ] Chinese text, light/dark themes, Tab / Enter / Space, display scaling and small-window scrolling work; the native title bar follows the theme.
 - [ ] Navigation, cards, buttons, text fields, selects, switches and dialogs use Material Design 3 roles and shapes; no other UI component library is mixed in.
-- [ ] Offline tracks match the selected distance at 1.20 / 1.21 / 4 / 5 km without an extra 200 m; open routes reverse, closed routes loop; gaps over 150 m are highlighted in red with a warning.
+- [ ] Locally normal distance reaches the target at 1.20 / 1.21 / 4 / 5 km; preview total includes transitions and stopping margin, without fixed `/ 0.9` compensation; open routes reverse, closed routes loop; gaps over 150 m are highlighted in red with a warning.
 - [ ] Dragging the distance slider updates the track automatically and clears the stale mark without a top notice; changing runs/date/start time marks it stale, and switching routes shows the raw route again; regenerating updates map, summary and distance together.
 - [ ] The slider spans 1.20–5.00 km; Home / End and arrow keys stay within bounds, both distance displays agree, old values below 1.20 km restore to the minimum, and automatic plans respect that minimum.
 - [ ] The plan summary updates live with runs, distance, date and start time; a short window can scroll to the route selector.
@@ -223,3 +223,6 @@ git status
 ```
 
 See the PR checklist in [CONTRIBUTING.md](../../CONTRIBUTING.md).
+
+
+For seeded motion tests, Swift/HarmonyOS offline numerical checks and statistical limitations, see [Motion model v2](generation.md). Preview distance includes transitions and stopping margin; locally normal distance must reach the target, without fixed `/ 0.9` compensation. Pace is integer seconds/km.

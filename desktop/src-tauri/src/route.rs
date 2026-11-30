@@ -153,12 +153,18 @@ pub fn jumps(points: &[Point]) -> usize {
 }
 
 pub fn corrected(points: &[Point]) -> Vec<Point> {
-    // 保持旧桌面客户端的 BD09 → GCJ02 校准，避免迁移时改变上传坐标。
     points
         .iter()
-        .map(|p| Point {
-            lon: p.lon - 0.00651271494735 + 0.000094,
-            lat: p.lat - 0.00560888976477 - 0.000700,
+        .map(|p| {
+            let x = p.lon - 0.0065;
+            let y = p.lat - 0.006;
+            let xpi = std::f64::consts::PI * 3000.0 / 180.0;
+            let z = x.hypot(y) - 0.00002 * (y * xpi).sin();
+            let theta = y.atan2(x) - 0.000003 * (x * xpi).cos();
+            Point {
+                lon: z * theta.cos(),
+                lat: z * theta.sin(),
+            }
         })
         .collect()
 }
@@ -380,12 +386,16 @@ mod tests {
     }
 
     #[test]
-    fn closed_route_can_repeat_and_coordinate_calibration_is_preserved() {
+    fn closed_route_can_repeat_and_bd09_inverse_round_trips() {
         let points = parse("121,31\n121.001,31\n121.001,31.001\n121,31").unwrap();
         let sample = resample(&points, 2_000.0, 3.0).unwrap();
         assert!(sample.windows(2).all(|p| haversine(p[0], p[1]) < 3.01));
         let corrected = corrected(&points);
-        assert!((corrected[0].lon - 120.99358128505265).abs() < 1e-10);
-        assert!((corrected[0].lat - 30.99369111023523).abs() < 1e-10);
+        let p = corrected[0];
+        let xpi = std::f64::consts::PI * 3000.0 / 180.0;
+        let z = p.lon.hypot(p.lat) + 0.00002 * (p.lat * xpi).sin();
+        let theta = p.lat.atan2(p.lon) + 0.000003 * (p.lon * xpi).cos();
+        assert!((z * theta.cos() + 0.0065 - points[0].lon).abs() < 2e-6);
+        assert!((z * theta.sin() + 0.006 - points[0].lat).abs() < 2e-6);
     }
 }

@@ -1,458 +1,316 @@
-//
-//  DataGenerator.swift
-//  SJTURunningMan
-//
-//  轨迹数据生成算法，行为与电脑版 / 安卓版保持一致：
-//  坐标校正 → 目标速度补点 → +200m 补偿 → 往返/环路策略 → 截断 → 分段。
-//
-
 import Foundation
 
+/// Research simulation v2. Sampling and noise parameters are model assumptions.
 enum DataGenerator {
-
-    enum GeneratorError: LocalizedError {
-        case insufficientPoints
-
-        var errorDescription: String? { "路线坐标点不足，至少需要 2 个点" }
+  enum GeneratorError: LocalizedError {
+    case invalid(String)
+    case insufficientPoints
+    var errorDescription: String? {
+      switch self {
+      case .invalid(let message): return message
+      case .insufficientPoints: return "路线坐标点不足，至少需要 2 个点"
+      }
     }
-
-    // MARK: - 常量
-
-    static let offsetLon = -0.00651271494735 + 0.000094
-    static let offsetLat = -0.00560888976477 - 0.000700
-
-    private static let validTrackRatio = 0.9
-
-    /// 起终点直线距离超过该值时使用往返策略，否则使用环路策略。
-    private static let roundTripThresholdM = 15.0
-
-    /// 超过该长度的相邻轨迹点视为跳段，用于预览高亮。
-    static let jumpThresholdM = 150.0
-
-    /// 与电脑版一致：上传坐标保留 7 位小数。
-    private static let trackPointDecimalPlaces = 7
-
-    private static let minSegmentPoints = 5
-    private static let maxExpansionPoints = 100_000
-
-    // MARK: - 坐标工具
-
-    static func correct(_ coordinates: [Coord]) -> [Coord] {
-        coordinates.map { Coord(lon: $0.lon + offsetLon, lat: $0.lat + offsetLat) }
+  }
+  static let jumpThresholdM = 150.0
+  private final class Noise {
+    private var state: Int64
+    init(_ seed: Int64) { state = ((seed % 2_147_483_646) + 2_147_483_646) % 2_147_483_646 + 1 }
+    func unit() -> Double {
+      state = state * 48_271 % 2_147_483_647
+      return Double(state) / 2_147_483_647.0
     }
-
-    static func routeDistance(_ coordinates: [Coord]) -> Double {
-        guard coordinates.count >= 2 else { return 0 }
-        var total = 0.0
-        for i in 0..<(coordinates.count - 1) {
-            total += GpsUtil.haversineDistance(
-                lat1: coordinates[i].lat, lon1: coordinates[i].lon,
-                lat2: coordinates[i + 1].lat, lon2: coordinates[i + 1].lon
-            )
+    func range(_ lo: Double, _ hi: Double) -> Double { lo + (hi - lo) * unit() }
+    func normal() -> Double { sqrt(-2.0 * log(unit())) * cos(2.0 * .pi * unit()) }
+  }
+  private struct XY {
+    let x: Double
+    let y: Double
+    func mix(_ b: XY, _ f: Double) -> XY { XY(x: x + (b.x - x) * f, y: y + (b.y - y) * f) }
+    func distance(_ b: XY) -> Double { hypot(b.x - x, b.y - y) }
+  }
+  private struct Path {
+    let vertices: [XY]
+    let cumulative: [Double]
+    let length: Double
+    init(_ input: [XY], _ radius: Double) throws {
+      var raw = input
+      if raw[0].distance(raw.last!) < 0.01 { raw.removeLast() }
+      var rounded: [XY] = []
+      for i in raw.indices {
+        let a = raw[(i + raw.count - 1) % raw.count]
+        let b = raw[i]
+        let c = raw[(i + 1) % raw.count]
+        let ab = a.distance(b)
+        let bc = b.distance(c)
+        let dot = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc)
+        if dot < cos(.pi / 12.0) && dot > -0.98 {
+          let trim = min(radius, min(ab * 0.25, bc * 0.25))
+          let pre = b.mix(a, trim / ab)
+          let post = b.mix(c, trim / bc)
+          for k in 0...8 {
+            let f = Double(k) / 8.0
+            rounded.append(pre.mix(b, f).mix(b.mix(post, f), f))
+          }
+        } else {
+          rounded.append(b)
         }
-        return total
+      }
+      rounded.append(rounded[0])
+      var clean = [rounded[0]]
+      for p in rounded.dropFirst() { if clean.last!.distance(p) > 0.001 { clean.append(p) } }
+      var acc = [0.0]
+      for i in 1..<clean.count { acc.append(acc.last! + clean[i - 1].distance(clean[i])) }
+      guard acc.last! >= 1.0 else { throw GeneratorError.invalid("路线长度不足 1 m") }
+      vertices = clean
+      cumulative = acc
+      length = acc.last!
     }
-
-    /// 校正后的单圈距离，用于上传前的路线长度提醒。
-    static func correctedRouteDistance(_ coordinates: [Coord]) -> Double {
-        routeDistance(correct(coordinates))
+    func at(_ position: Double) -> XY {
+      let s = (position.truncatingRemainder(dividingBy: length) + length).truncatingRemainder(
+        dividingBy: length)
+      var lo = 0
+      var hi = cumulative.count
+      while lo < hi {
+        let mid = (lo + hi) / 2
+        if cumulative[mid] <= s { lo = mid + 1 } else { hi = mid }
+      }
+      let i = max(0, min(lo - 1, vertices.count - 2))
+      return vertices[i].mix(
+        vertices[i + 1], (s - cumulative[i]) / (cumulative[i + 1] - cumulative[i]))
     }
-
-    // MARK: - 生成
-
-    static func generate(
-        coordinates: [Coord],
-        userId: String,
-        targetDistanceM: Double,
-        startTimeMs: Int64,
-        intervalSeconds: Int = 3,
-        rules: PointRules = .default,
-        truncateToTarget: Bool = true,
-        log: (LogLevel, String) -> Void
-    ) throws -> RunOutcome {
-        guard coordinates.count >= 2 else { throw GeneratorError.insufficientPoints }
-
-        let corrected = correct(coordinates)
-        log(.info, "坐标已校正，共 \(corrected.count) 个点")
-
-        let singleLoopDistance = routeDistance(corrected)
-        log(.info, "单圈距离: \(fmt(singleLoopDistance))m")
-
-        var targetDistanceM = targetDistanceM
-        if !truncateToTarget && singleLoopDistance > targetDistanceM {
-            targetDistanceM = singleLoopDistance
-            log(.info, "按完整路线跑步，目标距离调整为 \(fmt(targetDistanceM / 1000.0)) km")
-        }
-
-        // 配速随机化：4-6 分钟/公里
-        let randomPaceMinPerKm = Double.random(in: 4.0..<6.0)
-        let totalDurationSec = max(1, Int((randomPaceMinPerKm * 60.0 * targetDistanceM / 1000.0).rounded()))
-        let targetSpeedMps = targetDistanceM / Double(totalDurationSec)
-        log(.info, "使用随机配速: \(fmt1(randomPaceMinPerKm)) 分钟/公里 (\(Int(randomPaceMinPerKm * 60)) 秒/公里)")
-        log(.info, "目标速度: \(fmt(targetSpeedMps)) m/s，目标距离: \(fmt(targetDistanceM))m")
-
-        let adjusted = adjustPath(corrected, speedMps: targetSpeedMps, targetDistanceM: targetDistanceM, intervalSec: intervalSeconds, log: log)
-        log(.info, "调整后路径点数: \(adjusted.count)")
-
-        let points = generateTrackPoints(adjusted, startTimeMs: startTimeMs, speedMps: targetSpeedMps)
-        log(.info, "生成轨迹点 \(points.count) 个")
-
-        let actualDistance = routeDistance(points.map { Coord(lon: $0.lon, lat: $0.lat) })
-        let actualDurationSec = points.count >= 2
-            ? max(1, Int(((Double(points.last!.timeMs - points.first!.timeMs)) / 1000.0).rounded()))
-            : 1
-
-        let tracks = splitIntoSegments(points, totalDurationSec: actualDurationSec, log: log)
-        log(.info, "拆分为 \(tracks.count) 个轨迹段")
-
-        var maxSegmentM = 0.0
-        var jumpCount = 0
-        for i in 0..<max(0, points.count - 1) {
-            let d = GpsUtil.haversineDistance(
-                lat1: points[i].lat, lon1: points[i].lon,
-                lat2: points[i + 1].lat, lon2: points[i + 1].lon
-            )
-            maxSegmentM = max(maxSegmentM, d)
-            if d > jumpThresholdM { jumpCount += 1 }
-        }
-
-        let startEndDistanceM = points.count >= 2
-            ? GpsUtil.haversineDistance(lat1: points.first!.lat, lon1: points.first!.lon,
-                                        lat2: points.last!.lat, lon2: points.last!.lon)
-            : 0.0
-
-        let spAvg = computeSpAvg(distanceM: actualDistance, durationSec: actualDurationSec, rules: rules, log: log)
-
-        let payload: [[String: Any]] = [[
-            "fravg": 0,
-            "id": rules.id,
-            "sid": UUID().uuidString,
-            "signpoints": [Any](),
-            "spavg": spAvg,
-            "state": "0",
-            "tracks": tracks,
-            "userId": userId
-        ]]
-
-        let samples = points.map { TrackSample(longitude: $0.lon, latitude: $0.lat, timeMs: $0.timeMs) }
-
-        return RunOutcome(
-            payload: payload,
-            distanceM: actualDistance,
-            durationSec: actualDurationSec,
-            pointCount: points.count,
-            segmentCount: tracks.count,
-            maxSegmentM: maxSegmentM,
-            jumpCount: jumpCount,
-            startEndDistanceM: startEndDistanceM,
-            samples: samples,
-            paceMinPerKm: actualDistance > 0 ? Double(actualDurationSec) / (actualDistance / 1000.0) / 60.0 : 0.0
-        )
+    func tangent(_ s: Double, _ dir: Double) -> XY {
+      let a = at(s - dir * 0.5)
+      let b = at(s + dir * 0.5)
+      let d = max(a.distance(b), 1e-9)
+      return XY(x: (b.x - a.x) / d, y: (b.y - a.y) / d)
     }
-
-    // MARK: - 配速收敛
-
-    /// 平均配速按平台规则 (spmin/spmax) 收敛，单位分钟/公里。
-    private static func computeSpAvg(
-        distanceM: Double,
-        durationSec: Int,
-        rules: PointRules,
-        log: (LogLevel, String) -> Void
-    ) -> Int {
-        if distanceM <= 0 || durationSec <= 0 { return 0 }
-        var spAvgMinPerKm = Int((Double(durationSec) / (distanceM / 1000.0) / 60.0).rounded())
-        let spAvgSecPerKm = spAvgMinPerKm * 60
-        if spAvgSecPerKm < rules.spmin {
-            log(.warn, "配速 \(spAvgMinPerKm) 分钟/公里快于下限 \(rules.spmin / 60) 分钟/公里，已调整至下限")
-            spAvgMinPerKm = Int(ceil(Double(rules.spmin) / 60.0))
-        } else if spAvgSecPerKm > rules.spmax {
-            log(.warn, "配速 \(spAvgMinPerKm) 分钟/公里慢于上限 \(rules.spmax / 60) 分钟/公里，已调整至上限")
-            spAvgMinPerKm = Int(floor(Double(rules.spmax) / 60.0))
-        }
-        return spAvgMinPerKm
+  }
+  private struct Sample {
+    let p: Coord
+    let time: Int64
+    let step: Int
+    var state = 0
+  }
+  static func correct(_ coordinates: [Coord]) -> [Coord] {
+    coordinates.map { p in
+      let x = p.lon - 0.0065
+      let y = p.lat - 0.006
+      let xpi = Double.pi * 3000.0 / 180.0
+      let z = hypot(x, y) - 0.00002 * sin(y * xpi)
+      let theta = atan2(y, x) - 0.000003 * cos(x * xpi)
+      return Coord(lon: z * cos(theta), lat: z * sin(theta))
     }
+  }
+  private static func distance(_ a: Coord, _ b: Coord) -> Double {
+    GpsUtil.haversineDistance(lat1: a.lat, lon1: a.lon, lat2: b.lat, lon2: b.lon)
+  }
+  static func routeDistance(_ coordinates: [Coord]) -> Double {
+    zip(coordinates, coordinates.dropFirst()).reduce(0.0) { $0 + distance($1.0, $1.1) }
+  }
+  static func correctedRouteDistance(_ coordinates: [Coord]) -> Double {
+    routeDistance(correct(coordinates))
+  }
+  private static func classify(_ samples: [Sample], _ rules: PointRules) -> Int {
+    if samples.count < 3 { return 0 }
+    let win = Array(samples.suffix(20))
+    let d = zip(win, win.dropFirst()).reduce(0.0) { $0 + distance($1.0.p, $1.1.p) }
+    if d < 1.0 { return 1 }
+    let pace = Double(win.last!.time - win[0].time) / d
+    return pace > Double(rules.spmax) ? 1 : pace < Double(rules.spmin) ? 2 : 0
+  }
+  private static func fmt(_ value: Double) -> String {
+    var text = String(format: "%.7f", locale: Locale(identifier: "en_US_POSIX"), value)
+    while text.last == "0" { text.removeLast() }
+    if text.last == "." { text.removeLast() }
+    return text
+  }
+  private static func point(_ p: Sample) -> [String: Any] {
+    [
+      "latLng": ["latitude": p.p.lat, "longitude": p.p.lon],
+      "location": "\(fmt(p.p.lon)),\(fmt(p.p.lat))",
+      "locatetime": p.time, "step": p.step,
+    ]
+  }
+  private static func track(_ samples: [Sample], _ state: Int, _ stop: Bool = false) -> [String:
+    Any]
+  {
+    let d = 0.01 + zip(samples, samples.dropFirst()).reduce(0.0) { $0 + distance($1.0.p, $1.1.p) }
+    return [
+      "counts": samples.count, "distance": d,
+      "duration": Int((samples.last!.time - samples[0].time) / 1000),
+      "points": samples.map(point), "status": stop ? "stop" : state == 0 ? "normal" : "invalid",
+      "trid": UUID().uuidString, "tstate": state,
+    ]
+  }
+  private static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double {
+    min(max(v, lo), hi)
+  }
 
-    // MARK: - 路径构建
-
-    /// 按目标速度补点，并按目标距离裁剪/扩展路径。与电脑版 adjust_path_for_speed 一致。
-    private static func adjustPath(
-        _ original: [Coord],
-        speedMps: Double,
-        targetDistanceM: Double,
-        intervalSec: Int,
-        log: (LogLevel, String) -> Void
-    ) -> [Coord] {
-        let interval = max(0.1, speedMps * Double(max(1, intervalSec)))
-        let compensatedTarget = targetDistanceM / validTrackRatio
-
-        var detailed: [Coord] = [original.first!]
-        for i in 0..<(original.count - 1) {
-            detailed.append(contentsOf: interpolateBetween(original[i], original[i + 1], interval: interval))
-            detailed.append(original[i + 1])
-        }
-
-        if detailed.count > maxExpansionPoints {
-            return Array(detailed.prefix(maxExpansionPoints))
-        }
-        let singleLoop = routeDistance(detailed)
-        let startEndDistance = GpsUtil.haversineDistance(
-            lat1: detailed.first!.lat, lon1: detailed.first!.lon,
-            lat2: detailed.last!.lat, lon2: detailed.last!.lon
-        )
-        if singleLoop > 0 && Int((compensatedTarget / singleLoop) + 1) * detailed.count > maxExpansionPoints {
-            return detailed
-        }
-
-        if singleLoop > compensatedTarget {
-            log(.warn, "单次路径长度 \(fmt(singleLoop))m 超过目标 \(fmt(targetDistanceM))m，自动削减至目标距离")
-            return truncateTo(detailed, targetDistance: compensatedTarget)
-        }
-
-        if startEndDistance > roundTripThresholdM {
-            log(.info, "采用往返策略: 起终点距离 \(fmt(startEndDistance))m > \(Int(roundTripThresholdM))m")
-            return buildRoundTrip(detailed, singleLoop: singleLoop, compensatedTarget: compensatedTarget)
-        }
-
-        log(.info, "采用环路策略: 起终点距离 \(fmt(startEndDistance))m <= \(Int(roundTripThresholdM))m")
-        return buildLoops(detailed, singleLoop: singleLoop, compensatedTarget: compensatedTarget)
+  // intervalSeconds remains source-compatible; v2 uses a 1 Hz hidden grid and 1/2 s observations.
+  static func generate(
+    coordinates: [Coord], userId: String, targetDistanceM: Double, startTimeMs: Int64,
+    intervalSeconds: Int = 3, rules: PointRules = .default, truncateToTarget: Bool = true,
+    seed: Int64 = Int64.random(in: 1..<2_147_483_647), log: (LogLevel, String) -> Void
+  ) throws -> RunOutcome {
+    guard (2...30_000).contains(coordinates.count),
+      coordinates.allSatisfy({
+        $0.lon.isFinite && $0.lat.isFinite && abs($0.lon) <= 180 && abs($0.lat) <= 85
+      }),
+      targetDistanceM.isFinite, (100.0...50_000.0).contains(targetDistanceM),
+      (0...8_000_000_000_000).contains(startTimeMs), rules.spmin > 0, rules.spmax >= rules.spmin
+    else { throw GeneratorError.invalid("路线、距离、时间或配速规则无效") }
+    let target =
+      truncateToTarget ? targetDistanceM : max(targetDistanceM, correctedRouteDistance(coordinates))
+    guard target <= 50_000 else { throw GeneratorError.invalid("完整路线超过模拟距离上限") }
+    let low = max(1000.0 / Double(rules.spmax) + 0.15, 0.5)
+    let high = min(1000.0 / Double(rules.spmin) - 0.15, 5.2)
+    guard low < high else { throw GeneratorError.invalid("配速规则没有可用的模拟速度区间") }
+    let corrected = correct(coordinates)
+    let origin = corrected[0]
+    let scaleY = 6_371_000.0 * .pi / 180.0
+    let scaleX = scaleY * cos(origin.lat * .pi / 180.0)
+    var raw: [XY] = []
+    for p in corrected {
+      let p = XY(x: (p.lon - origin.lon) * scaleX, y: (p.lat - origin.lat) * scaleY)
+      if raw.isEmpty || raw.last!.distance(p) >= 0.01 { raw.append(p) }
     }
-
-    private static func interpolateBetween(_ a: Coord, _ b: Coord, interval: Double) -> [Coord] {
-        let total = GpsUtil.haversineDistance(lat1: a.lat, lon1: a.lon, lat2: b.lat, lon2: b.lon)
-        if total <= 0.0 || interval <= 0.0 { return [] }
-        let count = Int(total / interval)
-        if count <= 0 { return [] }
-        return (1...count).map { i in
-            let f = Double(i) / Double(count + 1)
-            return Coord(lon: a.lon + f * (b.lon - a.lon), lat: a.lat + f * (b.lat - a.lat))
+    guard raw.count >= 2 else { throw GeneratorError.invalid("路线至少需要两个不同的点") }
+    let closed = raw[0].distance(raw.last!) <= 15.0
+    if !closed { raw.append(contentsOf: Array(raw.reversed().dropFirst())) }
+    let rng = Noise(seed)
+    let path = try Path(raw, rng.range(3.0, 8.0))
+    let offset = closed ? rng.range(0.0, path.length) : rng.range(0.0, min(25.0, path.length / 4.0))
+    let dir = closed && rng.unit() < 0.5 ? -1.0 : 1.0
+    let base = clamp(rng.range(2.75, 3.55), low, high)
+    let drift = rng.range(-0.04, 0.03)
+    let stopGoal = target + rng.range(15.0, 60.0)
+    let warm = floor(rng.range(3.0, 8.0))
+    let cool = floor(rng.range(4.0, 9.0))
+    let lane = rng.range(-1.8, 1.8)
+    let wave = rng.range(200.0, 400.0)
+    let amplitude = rng.range(0.4, 0.8)
+    let alpha = rng.range(0.10, 0.15)
+    let sigma = rng.range(0.12, 0.18)
+    let cadence = min(rng.range(2.68, 2.95), base / 1.03 - 0.24 * (base - 3.0))
+    let lateralSigma = rng.range(0.8, 1.4)
+    let forwardSigma = rng.range(0.35, 0.7)
+    let skip = rng.range(0.22, 0.33)
+    let phase = Int64(floor(rng.range(0.0, 1000.0)))
+    let turnCoeff = rng.range(0.12, 0.22)
+    let slow = rng.unit() < 0.2
+    let slowAt = rng.range(0.4, 0.6) * stopGoal
+    let slowFor = floor(rng.range(6.0, 13.0))
+    var slowStarted: Double?
+    var cooling: Double?
+    var s = 0.0
+    var v = 0.5
+    var steps = 0.0
+    var reported = 0
+    var cadenceNoise = 0.0
+    var lateral = 0.0
+    var forward = 0.0
+    var history: [XY] = []
+    var samples: [Sample] = []
+    var valid = 0.0
+    var next = 0
+    var lastGap = 1
+    for n in 0..<50_000 {
+      let time = Double(n)
+      if slow && slowStarted == nil && s >= slowAt { slowStarted = time }
+      if n > 0 {
+        let progress = min(time / warm, 1.0)
+        let ramp = progress * progress * (3.0 - 2.0 * progress)
+        var envelope = 0.5 + (base * (1.0 + drift * min(s / stopGoal, 1.0)) - 0.5) * ramp
+        if let t = slowStarted, time - t < slowFor { envelope = 1.65 }
+        if let t = cooling { envelope = base + (0.6 - base) * min((time - t) / cool, 1.0) }
+        let pos = offset + dir * s
+        let a = path.tangent(pos, dir)
+        let b = path.tangent(pos + dir * 5.0, dir)
+        let angle = acos(clamp(a.x * b.x + a.y * b.y, -1.0, 1.0))
+        let desired = envelope * (1.0 - turnCoeff * min(angle / (.pi / 2.0), 1.0))
+        let old = v
+        v = clamp(v + alpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2)
+        s += (old + v) / 2.0
+        cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal()
+        let freq =
+          v >= 1.8
+          ? clamp(cadence + 0.24 * (v - 3.0) + cadenceNoise, 2.3, 3.3)
+          : v >= 0.4 ? 1.4 + 0.45 * v : 0.0
+        steps += freq
+        if rng.unit() >= 0.08 { reported = Int(floor(steps)) }
+      }
+      lateral = 0.92 * lateral + lateralSigma * sqrt(1.0 - 0.92 * 0.92) * rng.normal()
+      forward = 0.90 * forward + forwardSigma * sqrt(1.0 - 0.90 * 0.90) * rng.normal()
+      let pos = offset + dir * s
+      let center = path.at(pos)
+      let tangent = path.tangent(pos, dir)
+      let side = lane + amplitude * sin(2.0 * .pi * s / wave) + lateral
+      let x = center.x - side * tangent.y + forward * tangent.x
+      let y = center.y + side * tangent.x + forward * tangent.y
+      let observation = XY(x: x + 0.12 * rng.normal(), y: y + 0.12 * rng.normal())
+      if history.isEmpty { history = [observation, observation] }
+      let filtered = XY(
+        x: 0.15 * history[0].x + 0.70 * history[1].x + 0.15 * observation.x,
+        y: 0.15 * history[0].y + 0.70 * history[1].y + 0.15 * observation.y)
+      history[0] = history[1]
+      history[1] = observation
+      if n == next {
+        var jitter: Int64 = 0
+        if n > 0 {
+          let scale = rng.unit() < 0.95 ? 7.0 : 28.0
+          jitter = Int64(floor(clamp(scale * rng.normal(), -65.0, 65.0) + 0.5))
         }
+        let p = Coord(
+          lon: floor((origin.lon + filtered.x / scaleX) * 1e7 + 0.5) / 1e7,
+          lat: floor((origin.lat + filtered.y / scaleY) * 1e7 + 0.5) / 1e7)
+        samples.append(
+          Sample(p: p, time: startTimeMs + phase + Int64(n) * 1000 + jitter, step: reported))
+        let state = classify(samples, rules)
+        let i = samples.count - 1
+        samples[i].state = state
+        if i > 0 && state == 0 { valid += distance(samples[i - 1].p, p) }
+        if cooling == nil && valid >= stopGoal { cooling = time }
+        if let t = cooling, time - t >= cool, v <= 0.9 { break }
+        lastGap = rng.unit() < (lastGap == 2 ? 0.85 * skip : skip) ? 2 : 1
+        next = n + lastGap
+      }
+      if n == 49_999 { throw GeneratorError.invalid("模拟达到时间上限，无法满足有效距离") }
     }
-
-    private static func truncateTo(_ path: [Coord], targetDistance: Double) -> [Coord] {
-        var result: [Coord] = [path.first!]
-        var acc = 0.0
-        for i in 0..<(path.count - 1) {
-            let seg = GpsUtil.haversineDistance(
-                lat1: path[i].lat, lon1: path[i].lon,
-                lat2: path[i + 1].lat, lon2: path[i + 1].lon
-            )
-            if acc + seg > targetDistance {
-                let remaining = targetDistance - acc
-                if seg > 0 {
-                    let f = remaining / seg
-                    result.append(Coord(
-                        lon: path[i].lon + f * (path[i + 1].lon - path[i].lon),
-                        lat: path[i].lat + f * (path[i + 1].lat - path[i].lat)
-                    ))
-                }
-                return result
-            }
-            if result.last! != path[i + 1] { result.append(path[i + 1]) }
-            acc += seg
-        }
-        return result
+    var tracks: [[String: Any]] = []
+    var from = 0
+    var state = samples[1].state
+    for i in 2..<samples.count {
+      if samples[i].state != state {
+        tracks.append(track(Array(samples[from..<i]), state))
+        from = i - 1
+        state = samples[i].state
+      }
     }
-
-    private static func partialForward(_ path: [Coord], targetDistance: Double) -> [Coord] {
-        var partial: [Coord] = [path.first!]
-        var acc = 0.0
-        for i in 0..<(path.count - 1) {
-            let seg = GpsUtil.haversineDistance(
-                lat1: path[i].lat, lon1: path[i].lon,
-                lat2: path[i + 1].lat, lon2: path[i + 1].lon
-            )
-            if acc + seg > targetDistance {
-                let remaining = targetDistance - acc
-                if seg > 0 {
-                    let f = remaining / seg
-                    partial.append(Coord(
-                        lon: path[i].lon + f * (path[i + 1].lon - path[i].lon),
-                        lat: path[i].lat + f * (path[i + 1].lat - path[i].lat)
-                    ))
-                }
-                return partial
-            }
-            if partial.last! != path[i + 1] { partial.append(path[i + 1]) }
-            acc += seg
-        }
-        return partial
-    }
-
-    private static func appendAvoidingDuplicate(_ target: inout [Coord], _ source: [Coord]) {
-        if source.isEmpty { return }
-        let skip = (!target.isEmpty && target.last! == source.first!) ? 1 : 0
-        target.append(contentsOf: source.dropFirst(skip))
-    }
-
-    private static func buildRoundTrip(_ detailed: [Coord], singleLoop: Double, compensatedTarget: Double) -> [Coord] {
-        let roundTrip = singleLoop * 2
-        if roundTrip <= 0.0 {
-            return truncateTo(repeatForward(detailed, targetDistance: compensatedTarget), targetDistance: compensatedTarget)
-        }
-
-        var result: [Coord] = []
-        let completeTrips = Int(compensatedTarget / roundTrip)
-        let remaining = compensatedTarget - Double(completeTrips) * roundTrip
-
-        for _ in 0..<completeTrips {
-            result.append(contentsOf: detailed)
-            appendAvoidingDuplicate(&result, detailed.reversed())
-        }
-
-        if remaining > 0 {
-            let ratio = remaining / roundTrip
-            if ratio <= 0.5 {
-                appendAvoidingDuplicate(&result, partialForward(detailed, targetDistance: remaining))
-            } else {
-                appendAvoidingDuplicate(&result, detailed)
-                let backwardRemaining = remaining - singleLoop
-                if backwardRemaining > 0 {
-                    appendAvoidingDuplicate(&result, partialForward(Array(detailed.reversed()), targetDistance: backwardRemaining))
-                }
-            }
-        }
-        return result
-    }
-
-    private static func buildLoops(_ detailed: [Coord], singleLoop: Double, compensatedTarget: Double) -> [Coord] {
-        if singleLoop <= 0.0 {
-            return truncateTo(repeatForward(detailed, targetDistance: compensatedTarget), targetDistance: compensatedTarget)
-        }
-
-        var result: [Coord] = []
-        let completeLoops = Int(compensatedTarget / singleLoop)
-        let remaining = compensatedTarget - Double(completeLoops) * singleLoop
-
-        for _ in 0..<completeLoops { result.append(contentsOf: detailed) }
-        if remaining > 0 { appendAvoidingDuplicate(&result, partialForward(detailed, targetDistance: remaining)) }
-        return result
-    }
-
-    private static func repeatForward(_ path: [Coord], targetDistance: Double) -> [Coord] {
-        var result: [Coord] = []
-        let loopDistance = routeDistance(path)
-        if loopDistance <= 0.0 {
-            result.append(contentsOf: path)
-            return result
-        }
-        let loops = max(1, Int(ceil(targetDistance / loopDistance)))
-        for _ in 0..<loops { result.append(contentsOf: path) }
-        return result
-    }
-
-    // MARK: - 轨迹点
-
-    private struct GeneratedPoint {
-        let lon: Double
-        let lat: Double
-        let timeMs: Int64
-    }
-
-    private static func generateTrackPoints(_ coords: [Coord], startTimeMs: Int64, speedMps: Double) -> [GeneratedPoint] {
-        var points: [GeneratedPoint] = []
-        var cumDist = 0.0
-        for (i, coord) in coords.enumerated() {
-            if i > 0 {
-                let prev = coords[i - 1]
-                cumDist += GpsUtil.haversineDistance(lat1: prev.lat, lon1: prev.lon, lat2: coord.lat, lon2: coord.lon)
-            }
-            let elapsed = speedMps > 0 ? cumDist / speedMps : 0.0
-            points.append(GeneratedPoint(lon: coord.lon, lat: coord.lat, timeMs: startTimeMs + Int64(elapsed * 1000)))
-        }
-        return points
-    }
-
-    private static func splitIntoSegments(
-        _ allPoints: [GeneratedPoint],
-        totalDurationSec: Int,
-        log: (LogLevel, String) -> Void
-    ) -> [[String: Any]] {
-        var tracks: [[String: Any]] = []
-        var idx = 0
-        while idx < allPoints.count {
-            let remainingPoints = allPoints.count - idx
-            let segmentLength: Int
-            if remainingPoints <= minSegmentPoints {
-                segmentLength = remainingPoints
-            } else {
-                let upper = max(minSegmentPoints + 1, remainingPoints / 3 + 1)
-                segmentLength = max(minSegmentPoints, Int.random(in: minSegmentPoints..<upper))
-            }
-            let startIdx = idx
-            let segment = Array(allPoints[startIdx..<min(startIdx + segmentLength, allPoints.count)])
-            idx += segment.count
-            if segment.isEmpty { continue }
-
-            let rand = Double.random(in: 0..<1)
-            let status: String
-            if rand < 0.8 {
-                status = "normal"
-            } else if rand < 0.9 {
-                status = "invalid"
-            } else {
-                status = "stop"
-            }
-            let tstate = status == "invalid" ? "2" : "0"
-
-            var segmentDistance = 0.0
-            if startIdx > 0 {
-                let prev = allPoints[startIdx - 1]
-                let curr = segment[0]
-                segmentDistance += GpsUtil.haversineDistance(
-                    lat1: prev.lat, lon1: prev.lon,
-                    lat2: curr.lat, lon2: curr.lon
-                )
-            }
-            if segment.count >= 2 {
-                for i in 0..<(segment.count - 1) {
-                    segmentDistance += GpsUtil.haversineDistance(
-                        lat1: segment[i].lat, lon1: segment[i].lon,
-                        lat2: segment[i + 1].lat, lon2: segment[i + 1].lon
-                    )
-                }
-            }
-
-            let startTime = segment.first!.timeMs
-            let endTime = segment.last!.timeMs
-            let duration = Int(ceil(Double(endTime - startTime) / 1000.0))
-
-            let points: [[String: Any]] = segment.map { p in
-                [
-                    "latLng": [
-                        "latitude": roundTrack(p.lat),
-                        "longitude": roundTrack(p.lon)
-                    ],
-                    "location": "\(fmtTrack(p.lon)),\(fmtTrack(p.lat))",
-                    "step": 0,
-                    "locatetime": p.timeMs
-                ]
-            }
-
-            let segmentDict: [String: Any] = [
-                "counts": segment.count,
-                "distance": segmentDistance,
-                "duration": duration,
-                "points": points,
-                "status": status,
-                "trid": UUID().uuidString,
-                "tstate": tstate,
-                "stime": Int(startTime / 1000),
-                "etime": Int(endTime / 1000)
-            ]
-            tracks.append(segmentDict)
-        }
-        if totalDurationSec <= 0 { log(.warn, "轨迹总时长异常") }
-        return tracks
-    }
-
-    // MARK: - 格式化
-
-    private static func fmt(_ value: Double) -> String { String(format: "%.2f", value) }
-    private static func fmt1(_ value: Double) -> String { String(format: "%.1f", value) }
-    private static func fmtTrack(_ value: Double) -> String { String(format: "%.\(trackPointDecimalPlaces)f", value) }
-
-    private static func roundTrack(_ value: Double) -> Double {
-        let factor = pow(10.0, Double(trackPointDecimalPlaces))
-        return (value * factor).rounded() / factor
-    }
+    tracks.append(track(Array(samples[from...]), state))
+    let totalD = tracks.reduce(0.0) { $0 + ($1["distance"] as! Double) }
+    let totalT = tracks.reduce(0) { $0 + ($1["duration"] as! Int) }
+    let pace = Int(floor(Double(totalT) / ((totalD + 0.01) / 1000.0)))
+    tracks.append(track([samples.last!], 0, true))
+    let coords = samples.map(\.p)
+    let actual = routeDistance(coords)
+    let duration = Int((samples.last!.time - samples[0].time) / 1000)
+    let gaps = zip(coords, coords.dropFirst()).map { distance($0.0, $0.1) }
+    let payload: [[String: Any]] = [
+      [
+        "fravg": 0, "id": rules.id, "sid": UUID().uuidString,
+        "signpoints": [Any](), "spavg": pace, "state": "0", "tracks": tracks, "userId": userId,
+      ]
+    ]
+    log(.info, "运动仿真 v2：\(samples.count) 点，\(tracks.count) 段，有效距离 \(String(format:"%.2f",valid))m")
+    return RunOutcome(
+      payload: payload, distanceM: actual, durationSec: duration, pointCount: samples.count,
+      segmentCount: tracks.count, maxSegmentM: gaps.max() ?? 0.0,
+      jumpCount: gaps.filter { $0 > jumpThresholdM }.count,
+      startEndDistanceM: distance(coords[0], coords.last!),
+      samples: samples.map {
+        TrackSample(longitude: $0.p.lon, latitude: $0.p.lat, timeMs: $0.time)
+      },
+      paceMinPerKm: Double(duration) / (actual / 1000.0) / 60.0)
+  }
 }

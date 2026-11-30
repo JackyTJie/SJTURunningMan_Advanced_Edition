@@ -72,3 +72,8 @@ The "Delete" button on the Routes page removes a copy from the user data directo
 
 - The desktop built-in route is displayed as “思源湖” (Siyuan Lake; internal identifier: `default`) and is **protected**. Legacy `user.txt` must be imported manually.
 - Importing a duplicate name appends `_1`, `_2`, etc. instead of overwriting.
+
+
+## Motion generation model
+
+See [Motion trajectory model v2](generation.md) for the four-platform geometry, sampling, steps, segmentation and offline reproduction contract. BD09→GCJ02 now uses the standard approximate inverse instead of constant translation.

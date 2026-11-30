@@ -26,9 +26,7 @@ export interface Track {
   points: TrackPoint[];
   status: string;
   trid: string;
-  tstate: string;
-  stime: number;
-  etime: number;
+  tstate: number;
 }
 
 /** 上传 payload 顶层结构（数组元素） */

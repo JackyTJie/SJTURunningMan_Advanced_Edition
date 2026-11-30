@@ -1,578 +1,350 @@
 import { GpsPoint } from '../model/RouteInfo';
 import { GpsUtil } from './GpsUtil';
-import { LatLng, TrackPoint, Track, PayloadItem } from '../model/PayloadModels';
+import { TrackPoint, Track, PayloadItem } from '../model/PayloadModels';
 import { uuidV4 } from '../utils/FormatUtil';
 import { LogLevel, PointRules, RunOutcome, TrackSample } from '../viewmodel/TaskModels';
-
-/**
- * 数据生成器
- * 迁移自 Android: com.sjtu.runner.data.DataGenerator
- *
- * 业务逻辑逐行对齐 Android 版：
- *   坐标校正（固定常量平移）-> 单圈距离 -> 随机配速/目标速度 -> 路径调整
- *   （过长削减 / 往返策略 / 环路策略，含 +200m 补偿）-> 匀速时间戳 ->
- *   随机分段 -> 配速收敛到打卡规则 -> 组装 payload 与统计信息
- *
- * 说明：Android 侧的坐标“转换”仅有 correct() 这一步固定常量平移（BD09 -> 近似 GCJ02），
- * 没有真正的 BD09/GCJ02/WGS84 转换函数，此处保持一致。
- */
+// Research simulation v2. These parameters are model assumptions, not device identification.
+class Noise {
+    private state: number;
+    constructor(seed: number) { this.state = ((Math.trunc(seed) % 2147483646) + 2147483646) % 2147483646 + 1; }
+    unit(): number { this.state = this.state * 48271 % 2147483647; return this.state / 2147483647; }
+    range(lo: number, hi: number): number { return lo + (hi - lo) * this.unit(); }
+    normal(): number { return Math.sqrt(-2 * Math.log(this.unit())) * Math.cos(2 * Math.PI * this.unit()); }
+}
+class XY {
+    x: number;
+    y: number;
+    constructor(x: number, y: number) { this.x = x; this.y = y; }
+    mix(b: XY, f: number): XY { return new XY(this.x + (b.x - this.x) * f, this.y + (b.y - this.y) * f); }
+    distance(b: XY): number { return Math.hypot(b.x - this.x, b.y - this.y); }
+}
+class MotionPath {
+    vertices: XY[];
+    cumulative: number[];
+    length: number;
+    constructor(input: XY[], radius: number) {
+        const raw = input.slice();
+        if (raw[0].distance(raw[raw.length - 1]) < 0.01) {
+            raw.pop();
+        }
+        const rounded: XY[] = [];
+        for (let i = 0; i < raw.length; i++) {
+            const a = raw[(i + raw.length - 1) % raw.length];
+            const b = raw[i];
+            const c = raw[(i + 1) % raw.length];
+            const ab = a.distance(b);
+            const bc = b.distance(c);
+            const dot = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc);
+            if (dot < Math.cos(Math.PI / 12) && dot > -0.98) {
+                const trim = Math.min(radius, ab * 0.25, bc * 0.25);
+                const pre = b.mix(a, trim / ab);
+                const post = b.mix(c, trim / bc);
+                for (let k = 0; k <= 8; k++) {
+                    const f = k / 8;
+                    rounded.push(pre.mix(b, f).mix(b.mix(post, f), f));
+                }
+            }
+            else {
+                rounded.push(b);
+            }
+        }
+        rounded.push(rounded[0]);
+        const clean: XY[] = [rounded[0]];
+        for (let i = 1; i < rounded.length; i++) {
+            if (clean[clean.length - 1].distance(rounded[i]) > 0.001) {
+                clean.push(rounded[i]);
+            }
+        }
+        const acc: number[] = [0];
+        for (let i = 1; i < clean.length; i++) {
+            acc.push(acc[acc.length - 1] + clean[i - 1].distance(clean[i]));
+        }
+        this.vertices = clean;
+        this.cumulative = acc;
+        this.length = acc[acc.length - 1];
+        if (this.length < 1) {
+            throw new Error('路线长度不足 1 m');
+        }
+    }
+    at(position: number): XY {
+        const s = ((position % this.length) + this.length) % this.length;
+        let lo = 0;
+        let hi = this.cumulative.length;
+        while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (this.cumulative[mid] <= s) {
+                lo = mid + 1;
+            }
+            else {
+                hi = mid;
+            }
+        }
+        const i = Math.max(0, Math.min(lo - 1, this.vertices.length - 2));
+        return this.vertices[i].mix(this.vertices[i + 1], (s - this.cumulative[i]) / (this.cumulative[i + 1] - this.cumulative[i]));
+    }
+    tangent(s: number, dir: number): XY {
+        const a = this.at(s - dir * 0.5);
+        const b = this.at(s + dir * 0.5);
+        const d = Math.max(a.distance(b), 1e-9);
+        return new XY((b.x - a.x) / d, (b.y - a.y) / d);
+    }
+}
+class Sample {
+    p: GpsPoint;
+    time: number;
+    step: number;
+    state: number = 0;
+    constructor(p: GpsPoint, time: number, step: number) { this.p = p; this.time = time; this.step = step; }
+}
 export class DataGenerator {
-  private static readonly OFFSET_LON: number = -0.00651271494735 + 0.000094;
-  private static readonly OFFSET_LAT: number = -0.00560888976477 - 0.000700;
-
-  private static readonly VALID_TRACK_RATIO: number = 0.9;
-  /** 起终点距离阈值（米）：超过则采用往返策略，否则采用环路策略 */
-  private static readonly ROUND_TRIP_THRESHOLD_M: number = 15.0;
-  /** 跳段阈值（米）：相邻轨迹点距离超过该值视为一处跳段（仅用于预览高亮与统计） */
-  static readonly JUMP_THRESHOLD_M: number = 150.0;
-  /** 轨迹点坐标保留小数位 */
-  private static readonly TRACK_POINT_DECIMAL_PLACES: number = 7;
-  /** 单个轨迹段最少点数 */
-  private static readonly MIN_SEGMENT_POINTS: number = 5;
-  /**
-   * 路径扩增上限（点数）。
-   * 环路/往返策略按 completeLoops = target / singleLoop 复制整条路径：
-   * 若路线过短（两点几乎重合，singleLoop 只有几厘米甚至更小），圈数可达数十万，
-   * 每次循环都 push 一次 detailed，数组会被撑爆并触发 OutOfMemoryError（真机闪退）。
-   * 正常路线（内置路线 singleLoop ≈ 871m、目标 ≤ 5km）最多几百点，远低于该上限；
-   * 100km/1km 这类极端但结构正常的路线约 11 万点，会命中提示而不是闪退。
-   */
-  private static readonly MAX_EXPANSION_POINTS: number = 100000;
-  /**
-   * 目标距离合法区间（米）。
-   * 界面只允许 1.0-5.0km，预留量级余量后作为兜底：距离一旦超出该区间（例如上游把
-   * 毫秒时间戳误当作距离传入）说明参数错误，直接抛出可读错误，绝不进入扩增循环。
-   */
-  private static readonly MIN_TARGET_DISTANCE_M: number = 100.0;
-  private static readonly MAX_TARGET_DISTANCE_M: number = 50000.0;
-
-  private static readonly DEFAULT_RULES: PointRules = new PointRules(9, 180, 540);
-
-  // ==================== 公共工具 ====================
-
-  /** 坐标校正：逐点固定常量平移 */
-  static correct(coordinates: GpsPoint[]): GpsPoint[] {
-    const result: GpsPoint[] = [];
-    for (let i = 0; i < coordinates.length; i++) {
-      result.push(new GpsPoint(
-        coordinates[i].lon + DataGenerator.OFFSET_LON,
-        coordinates[i].lat + DataGenerator.OFFSET_LAT));
-    }
-    return result;
-  }
-
-  /** 逐段半正矢距离之和（米） */
-  static routeDistance(coordinates: GpsPoint[]): number {
-    let total = 0.0;
-    for (let i = 0; i < coordinates.length - 1; i++) {
-      total += GpsUtil.haversineDistance(
-        coordinates[i].lat, coordinates[i].lon,
-        coordinates[i + 1].lat, coordinates[i + 1].lon);
-    }
-    return total;
-  }
-
-  /** 校正后的路线长度（米），用于任务前的“路线是否超过目标距离”判定 */
-  static correctedRouteDistance(coordinates: GpsPoint[]): number {
-    return DataGenerator.routeDistance(DataGenerator.correct(coordinates));
-  }
-
-  private static roundTrack(value: number): number {
-    const factor = Math.pow(10, DataGenerator.TRACK_POINT_DECIMAL_PLACES);
-    return Math.round(value * factor) / factor;
-  }
-
-  private static fmtTrack(value: number): string {
-    return value.toFixed(DataGenerator.TRACK_POINT_DECIMAL_PLACES);
-  }
-
-  private static fmt2(value: number): string {
-    return value.toFixed(2);
-  }
-
-  // ==================== 主流程 ====================
-
-  static async generate(
-    coordinates: GpsPoint[],
-    userId: string,
-    targetDistanceM: number,
-    startTimeMs: number,
-    intervalSeconds: number = 3,
-    rules: PointRules = DataGenerator.DEFAULT_RULES,
-    truncateToTarget: boolean = true,
-    log: (level: LogLevel, msg: string) => void
-  ): Promise<RunOutcome> {
-    if (coordinates.length < 2) {
-      throw new Error('路线坐标点不足，至少需要 2 个点');
-    }
-    // 目标距离量纲与范围校验：只接受米，且不超过上限。
-    // 若上游误传大数量级（例如把毫秒时间戳当成距离），循环圈数会到十亿级，
-    // 数组瞬间撑爆内存；这里先拦下并给出可读错误。
-    if (!Number.isFinite(targetDistanceM) || targetDistanceM < DataGenerator.MIN_TARGET_DISTANCE_M
-      || targetDistanceM > DataGenerator.MAX_TARGET_DISTANCE_M) {
-      throw new Error(
-        `目标距离异常（${targetDistanceM}m），应在 ${DataGenerator.MIN_TARGET_DISTANCE_M}-` +
-        `${DataGenerator.MAX_TARGET_DISTANCE_M}m 之间`);
-    }
-
-    const corrected = DataGenerator.correct(coordinates);
-    log(LogLevel.INFO, `坐标已校正，共 ${corrected.length} 个点`);
-
-    let singleLoopDistance = DataGenerator.routeDistance(corrected);
-    log(LogLevel.INFO, `单圈距离: ${DataGenerator.fmt2(singleLoopDistance)}m`);
-
-    // 完整路线模式：目标距离不足一条路线时，抬升为目标路线本身长度
-    let effectiveTarget = targetDistanceM;
-    if (!truncateToTarget && singleLoopDistance > effectiveTarget) {
-      effectiveTarget = singleLoopDistance;
-      log(LogLevel.INFO, `按完整路线跑步，目标距离调整为 ${DataGenerator.fmt2(effectiveTarget / 1000.0)} km`);
-    }
-
-    const randomPaceMinPerKm = 4.0 + Math.random() * 2.0;
-    const totalDurationSec = Math.max(1, Math.round(randomPaceMinPerKm * 60.0 * effectiveTarget / 1000.0));
-    const targetSpeedMps = effectiveTarget / totalDurationSec;
-    log(LogLevel.INFO,
-      `使用随机配速: ${randomPaceMinPerKm.toFixed(1)} 分钟/公里 (${Math.round(randomPaceMinPerKm * 60)} 秒/公里)`);
-    log(LogLevel.INFO,
-      `目标速度: ${DataGenerator.fmt2(targetSpeedMps)} m/s，目标距离: ${DataGenerator.fmt2(effectiveTarget)}m`);
-
-    const adjusted = DataGenerator.adjustPath(corrected, targetSpeedMps, effectiveTarget, intervalSeconds, log);
-    log(LogLevel.INFO, `调整后路径点数: ${adjusted.length}`);
-
-    const points = DataGenerator.generateTrackPoints(adjusted, startTimeMs, targetSpeedMps);
-    log(LogLevel.INFO, `生成轨迹点 ${points.length} 个`);
-
-    const actualDistance = DataGenerator.pathDistance(adjusted);
-    let actualDurationSec = 1;
-    if (points.length >= 2) {
-      actualDurationSec = Math.max(1,
-        Math.round((points[points.length - 1].locatetime - points[0].locatetime) / 1000.0));
-    }
-
-    const tracks = DataGenerator.splitIntoSegments(points, actualDurationSec, log);
-    log(LogLevel.INFO, `拆分为 ${tracks.length} 个轨迹段`);
-
-    // 统计：相邻点最大间距与跳段数量
-    // 注意：必须用未舍入的坐标（adjusted）计算，等价 Android 用 Triple 原始坐标；
-    // 上传 payload 里的 latLng 仍是 7 位小数（与 Android 的 fmtTrack 一致）。
-    let maxSegmentM = 0.0;
-    let jumpCount = 0;
-    for (let i = 0; i < adjusted.length - 1; i++) {
-      const d = GpsUtil.haversineDistance(
-        adjusted[i].lat, adjusted[i].lon,
-        adjusted[i + 1].lat, adjusted[i + 1].lon);
-      if (d > maxSegmentM) {
-        maxSegmentM = d;
-      }
-      if (d > DataGenerator.JUMP_THRESHOLD_M) {
-        jumpCount++;
-      }
-    }
-
-    let startEndDistanceM = 0.0;
-    if (adjusted.length >= 2) {
-      startEndDistanceM = GpsUtil.haversineDistance(
-        adjusted[0].lat, adjusted[0].lon,
-        adjusted[adjusted.length - 1].lat, adjusted[adjusted.length - 1].lon);
-    }
-
-    const spAvg = DataGenerator.computeSpAvg(actualDistance, actualDurationSec, rules, log);
-
-    const payloadItem: PayloadItem = {
-      fravg: 0,
-      id: rules.id,
-      sid: uuidV4(),
-      signpoints: [],
-      spavg: spAvg,
-      state: '0',
-      tracks: tracks,
-      userId: userId
-    };
-
-    const samples: TrackSample[] = [];
-    for (let i = 0; i < points.length; i++) {
-      samples.push(new TrackSample(points[i].latLng.longitude, points[i].latLng.latitude, points[i].locatetime));
-    }
-
-    const paceMinPerKm = actualDistance > 0 ? actualDurationSec / (actualDistance / 1000.0) / 60.0 : 0.0;
-
-    return new RunOutcome([payloadItem], actualDistance, actualDurationSec, points.length, tracks.length,
-      maxSegmentM, jumpCount, startEndDistanceM, samples, paceMinPerKm);
-  }
-
-  /**
-   * 折线总长度（未舍入坐标）
-   * 等价 Android routeDistance(List<Pair<Double, Double>>)，
-   * 用于「调整后路径」本身的长度统计，避免 7 位小数舍入带来的误差。
-   */
-  private static pathDistance(points: GpsPoint[]): number {
-    let total = 0.0;
-    for (let i = 0; i < points.length - 1; i++) {
-      total += GpsUtil.haversineDistance(
-        points[i].lat, points[i].lon,
-        points[i + 1].lat, points[i + 1].lon);
-    }
-    return total;
-  }
-
-
-  /**
-   * 配速收敛到打卡规则允许的区间
-   * 返回 spavg（整分钟/公里的整数），输入单位为米/秒
-   */
-  private static computeSpAvg(
-    distanceM: number,
-    durationSec: number,
-    rules: PointRules,
-    log: (level: LogLevel, msg: string) => void
-  ): number {
-    if (distanceM <= 0 || durationSec <= 0) {
-      return 0;
-    }
-    const spAvgMinPerKm = Math.round(durationSec / (distanceM / 1000.0) / 60.0);
-    if (spAvgMinPerKm * 60 < rules.spmin) {
-      log(LogLevel.WARN,
-        `配速 ${spAvgMinPerKm} 分钟/公里快于下限 ${Math.trunc(rules.spmin / 60)} 分钟/公里，已调整至下限`);
-      return Math.ceil(rules.spmin / 60.0);
-    } else if (spAvgMinPerKm * 60 > rules.spmax) {
-      log(LogLevel.WARN,
-        `配速 ${spAvgMinPerKm} 分钟/公里慢于上限 ${Math.trunc(rules.spmax / 60)} 分钟/公里，已调整至上限`);
-      return Math.floor(rules.spmax / 60.0);
-    }
-    return spAvgMinPerKm;
-  }
-
-  // ==================== 路径调整 ====================
-
-  private static adjustPath(
-    original: GpsPoint[],
-    speedMps: number,
-    targetDistanceM: number,
-    intervalSec: number,
-    log: (level: LogLevel, msg: string) => void
-  ): GpsPoint[] {
-    const interval = Math.max(0.1, speedMps * Math.max(1, intervalSec));
-    const compensatedTarget = targetDistanceM / DataGenerator.VALID_TRACK_RATIO;
-
-    // 1. 按步长在相邻原始点之间插值加密
-    const detailed: GpsPoint[] = [original[0]];
-    for (let i = 0; i < original.length - 1; i++) {
-      const additions = DataGenerator.interpolateBetween(original[i], original[i + 1], interval);
-      for (let j = 0; j < additions.length; j++) {
-        detailed.push(additions[j]);
-      }
-      detailed.push(original[i + 1]);
-    }
-
-    // 1.5 扩增上限保护：加密后点数过多时直接拒绝。
-    // 路线两点几乎重合（单段不足一个步长）或跨度过大时，detailed 本身就可能上百万点，
-    // 继续下游会直接 OutOfMemoryError 杀进程（安卓端同样存在该缺陷，此处刻意加保护）。
-    if (detailed.length > DataGenerator.MAX_EXPANSION_POINTS) {
-      throw new Error(
-        `路线点间距过小：按 ${DataGenerator.fmt2(interval)}m 加密后需要 ${detailed.length} 个点，` +
-        `请重新设计路线或选择其他路线`);
-    }
-
-    const singleLoop = DataGenerator.routeDistance(detailed);
-    const startEndDistance = (detailed.length >= 2)
-      ? GpsUtil.haversineDistance(detailed[0].lat, detailed[0].lon,
-        detailed[detailed.length - 1].lat, detailed[detailed.length - 1].lon)
-      : 0.0;
-
-    // 1.6 环路/往返按整条路径复制：先估算最终点数，避免 completeLoops 达数十万时撑爆数组。
-    const estimatedPoints = (singleLoop > 0.0)
-      ? (Math.trunc(compensatedTarget / singleLoop) + 1) * detailed.length
-      : detailed.length;
-    log(LogLevel.INFO,
-      `路径加密后 ${detailed.length} 个点，单圈 ${DataGenerator.fmt2(singleLoop)}m，预计扩增后约 ${estimatedPoints} 个点`);
-    if (estimatedPoints > DataGenerator.MAX_EXPANSION_POINTS) {
-      throw new Error(
-        `路线过短（单圈仅 ${DataGenerator.fmt2(singleLoop)}m），扩展到 ${DataGenerator.fmt2(targetDistanceM / 1000.0)}km ` +
-        `需要约 ${estimatedPoints} 个轨迹点，请重新设计路线或选择其他路线`);
-    }
-
-    if (singleLoop > compensatedTarget) {
-      log(LogLevel.WARN,
-        `单次路径长度 ${DataGenerator.fmt2(singleLoop)}m 超过目标 ${DataGenerator.fmt2(targetDistanceM)}m，自动削减至目标距离`);
-      return DataGenerator.truncateTo(detailed, compensatedTarget);
-    }
-    if (startEndDistance > DataGenerator.ROUND_TRIP_THRESHOLD_M) {
-      log(LogLevel.INFO, `采用往返策略: 起终点距离 ${DataGenerator.fmt2(startEndDistance)}m > 15m`);
-      return DataGenerator.buildRoundTrip(detailed, singleLoop, compensatedTarget);
-    }
-    log(LogLevel.INFO, `采用环路策略: 起终点距离 ${DataGenerator.fmt2(startEndDistance)}m <= 15m`);
-    return DataGenerator.buildLoops(detailed, singleLoop, compensatedTarget);
-  }
-
-  /** 两点间按间隔插值（不含两端点；分母为 count+1，与 Android 一致） */
-  private static interpolateBetween(a: GpsPoint, b: GpsPoint, interval: number): GpsPoint[] {
-    const result: GpsPoint[] = [];
-    const total = GpsUtil.haversineDistance(a.lat, a.lon, b.lat, b.lon);
-    if (total <= 0.0 || interval <= 0.0) {
-      return result;
-    }
-    const count = Math.trunc(total / interval);
-    if (count <= 0) {
-      return result;
-    }
-    // 单段插值同样要设上限：两点跨度过大时 count 可达上百万，先分配数组就会 OOM。
-    // 正常跑步路线（相邻点几十米）count 为个位数到几十。
-    if (count > DataGenerator.MAX_EXPANSION_POINTS) {
-      throw new Error(
-        `路线相邻点间距过大（${DataGenerator.fmt2(total)}m），按步长加密后单段需要 ${count} 个点，请检查路线坐标`);
-    }
-    for (let i = 1; i <= count; i++) {
-      const f = i / (count + 1);
-      result.push(new GpsPoint(a.lon + f * (b.lon - a.lon), a.lat + f * (b.lat - a.lat)));
-    }
-    return result;
-  }
-
-  /** 截断到目标距离（首点必留，末点按比例插值） */
-  private static truncateTo(path: GpsPoint[], targetDistance: number): GpsPoint[] {
-    const result: GpsPoint[] = [path[0]];
-    let acc = 0.0;
-    for (let i = 0; i < path.length - 1; i++) {
-      const seg = GpsUtil.haversineDistance(path[i].lat, path[i].lon, path[i + 1].lat, path[i + 1].lon);
-      if (acc + seg > targetDistance) {
-        const remaining = targetDistance - acc;
-        if (seg > 0) {
-          const f = remaining / seg;
-          result.push(new GpsPoint(
-            path[i].lon + f * (path[i + 1].lon - path[i].lon),
-            path[i].lat + f * (path[i + 1].lat - path[i].lat)));
+    static readonly JUMP_THRESHOLD_M: number = 150;
+    static correct(coordinates: GpsPoint[]): GpsPoint[] {
+        const result: GpsPoint[] = [];
+        for (let i = 0; i < coordinates.length; i++) {
+            const x = coordinates[i].lon - 0.0065;
+            const y = coordinates[i].lat - 0.006;
+            const xpi = Math.PI * 3000 / 180;
+            const z = Math.hypot(x, y) - 0.00002 * Math.sin(y * xpi);
+            const theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * xpi);
+            result.push(new GpsPoint(z * Math.cos(theta), z * Math.sin(theta)));
         }
         return result;
-      }
-      const last = result[result.length - 1];
-      if (last.lon !== path[i + 1].lon || last.lat !== path[i + 1].lat) {
-        result.push(path[i + 1]);
-      }
-      acc += seg;
     }
-    return result;
-  }
-
-  private static partialForward(path: GpsPoint[], targetDistance: number): GpsPoint[] {
-    const partial: GpsPoint[] = [path[0]];
-    let acc = 0.0;
-    for (let i = 0; i < path.length - 1; i++) {
-      const seg = GpsUtil.haversineDistance(path[i].lat, path[i].lon, path[i + 1].lat, path[i + 1].lon);
-      if (acc + seg > targetDistance) {
-        const remaining = targetDistance - acc;
-        if (seg > 0) {
-          const f = remaining / seg;
-          partial.push(new GpsPoint(
-            path[i].lon + f * (path[i + 1].lon - path[i].lon),
-            path[i].lat + f * (path[i + 1].lat - path[i].lat)));
+    private static distance(a: GpsPoint, b: GpsPoint): number { return GpsUtil.haversineDistance(a.lat, a.lon, b.lat, b.lon); }
+    static routeDistance(coordinates: GpsPoint[]): number {
+        let d = 0;
+        for (let i = 1; i < coordinates.length; i++) {
+            d += DataGenerator.distance(coordinates[i - 1], coordinates[i]);
         }
-        return partial;
-      }
-      const last = partial[partial.length - 1];
-      if (last.lon !== path[i + 1].lon || last.lat !== path[i + 1].lat) {
-        partial.push(path[i + 1]);
-      }
-      acc += seg;
+        return d;
     }
-    return partial;
-  }
-
-  /** 追加 source 到 target，若衔接点重复则跳过 source 首点 */
-  private static appendAvoidingDuplicate(target: GpsPoint[], source: GpsPoint[]): void {
-    if (source.length === 0) {
-      return;
-    }
-    let skip = 0;
-    if (target.length > 0) {
-      const last = target[target.length - 1];
-      if (last.lon === source[0].lon && last.lat === source[0].lat) {
-        skip = 1;
-      }
-    }
-    for (let i = skip; i < source.length; i++) {
-      target.push(source[i]);
-    }
-  }
-
-  private static reversed(path: GpsPoint[]): GpsPoint[] {
-    const result: GpsPoint[] = [];
-    for (let i = path.length - 1; i >= 0; i--) {
-      result.push(path[i]);
-    }
-    return result;
-  }
-
-  /** 往返策略：去程 + 回程为一趟，补足完整趟数后按余量取部分行程 */
-  private static buildRoundTrip(detailed: GpsPoint[], singleLoop: number, compensatedTarget: number): GpsPoint[] {
-    const roundTrip = singleLoop * 2;
-    if (roundTrip <= 0.0) {
-      return DataGenerator.truncateTo(
-        DataGenerator.repeatForward(detailed, compensatedTarget), compensatedTarget);
-    }
-    const completeTrips = Math.trunc(compensatedTarget / roundTrip);
-    const remaining = compensatedTarget - completeTrips * roundTrip;
-
-    const result: GpsPoint[] = [];
-    const backward = DataGenerator.reversed(detailed);
-    for (let i = 0; i < completeTrips; i++) {
-      for (let j = 0; j < detailed.length; j++) {
-        result.push(detailed[j]);
-      }
-      DataGenerator.appendAvoidingDuplicate(result, backward);
-    }
-
-    if (remaining > 0) {
-      const ratio = remaining / roundTrip;
-      if (ratio <= 0.5) {
-        DataGenerator.appendAvoidingDuplicate(result, DataGenerator.partialForward(detailed, remaining));
-      } else {
-        // 去重追加：每完成一圈后 result 末点已等于 detailed[0]，直接整段 push 会多出一个零长度点
-        DataGenerator.appendAvoidingDuplicate(result, detailed);
-        const backwardRemaining = remaining - singleLoop;
-        if (backwardRemaining > 0) {
-          DataGenerator.appendAvoidingDuplicate(result,
-            DataGenerator.partialForward(backward, backwardRemaining));
+    static correctedRouteDistance(coordinates: GpsPoint[]): number { return DataGenerator.routeDistance(DataGenerator.correct(coordinates)); }
+    private static clamp(v: number, lo: number, hi: number): number { return Math.min(Math.max(v, lo), hi); }
+    private static classify(samples: Sample[], rules: PointRules): number {
+        if (samples.length < 3) {
+            return 0;
         }
-      }
+        const from = Math.max(0, samples.length - 20);
+        let d = 0;
+        for (let i = from + 1; i < samples.length; i++) {
+            d += DataGenerator.distance(samples[i - 1].p, samples[i].p);
+        }
+        if (d < 1) {
+            return 1;
+        }
+        const pace = (samples[samples.length - 1].time - samples[from].time) / d;
+        return pace > rules.spmax ? 1 : pace < rules.spmin ? 2 : 0;
     }
-    return result;
-  }
-
-  /** 环路策略：整圈循环 + 余量部分前进 */
-  private static buildLoops(detailed: GpsPoint[], singleLoop: number, compensatedTarget: number): GpsPoint[] {
-    if (singleLoop <= 0.0) {
-      return DataGenerator.truncateTo(
-        DataGenerator.repeatForward(detailed, compensatedTarget), compensatedTarget);
+    private static point(p: Sample): TrackPoint {
+        const value: TrackPoint = {
+            latLng: { latitude: p.p.lat, longitude: p.p.lon },
+            location: `${p.p.lon.toFixed(7).replace(/\.?0+$/, '')},${p.p.lat.toFixed(7).replace(/\.?0+$/, '')}`,
+            locatetime: p.time, step: p.step
+        };
+        return value;
     }
-    const completeLoops = Math.trunc(compensatedTarget / singleLoop);
-    const remaining = compensatedTarget - completeLoops * singleLoop;
-
-    const result: GpsPoint[] = [];
-    for (let i = 0; i < completeLoops; i++) {
-      for (let j = 0; j < detailed.length; j++) {
-        result.push(detailed[j]);
-      }
+    private static track(samples: Sample[], state: number, stop: boolean = false): Track {
+        let d = 0.01;
+        const points: TrackPoint[] = [];
+        for (let i = 0; i < samples.length; i++) {
+            points.push(DataGenerator.point(samples[i]));
+            if (i > 0) {
+                d += DataGenerator.distance(samples[i - 1].p, samples[i].p);
+            }
+        }
+        const value: Track = {
+            counts: samples.length, distance: d, duration: Math.floor((samples[samples.length - 1].time - samples[0].time) / 1000),
+            points: points, status: stop ? 'stop' : state === 0 ? 'normal' : 'invalid', trid: uuidV4(), tstate: state
+        };
+        return value;
     }
-    if (remaining > 0) {
-      DataGenerator.appendAvoidingDuplicate(result, DataGenerator.partialForward(detailed, remaining));
+    // intervalSeconds is retained for call compatibility; v2 has a 1 Hz hidden grid.
+    static async generate(coordinates: GpsPoint[], userId: string, targetDistanceM: number, startTimeMs: number, intervalSeconds: number = 3, rules: PointRules = new PointRules(9, 180, 540), truncateToTarget: boolean = true, log: (level: LogLevel, msg: string) => void, seed: number = Math.floor(Math.random() * 2147483646) + 1): Promise<RunOutcome> {
+        if (coordinates.length < 2 || coordinates.length > 30000 || coordinates.some((p: GpsPoint): boolean => !Number.isFinite(p.lon) || !Number.isFinite(p.lat) || Math.abs(p.lon) > 180 || Math.abs(p.lat) > 85)
+            || !Number.isFinite(targetDistanceM) || targetDistanceM < 100 || targetDistanceM > 50000
+            || !Number.isSafeInteger(startTimeMs) || startTimeMs < 0 || startTimeMs > 8000000000000
+            || !Number.isFinite(rules.spmin) || !Number.isFinite(rules.spmax) || rules.spmin <= 0 || rules.spmax < rules.spmin
+            || !Number.isSafeInteger(seed)) {
+            throw new Error('路线、距离、时间或配速规则无效');
+        }
+        const target = truncateToTarget ? targetDistanceM : Math.max(targetDistanceM, DataGenerator.correctedRouteDistance(coordinates));
+        if (target > 50000) {
+            throw new Error('完整路线超过模拟距离上限');
+        }
+        const low = Math.max(1000 / rules.spmax + 0.15, 0.5);
+        const high = Math.min(1000 / rules.spmin - 0.15, 5.2);
+        if (low >= high) {
+            throw new Error('配速规则没有可用的模拟速度区间');
+        }
+        const corrected = DataGenerator.correct(coordinates);
+        const origin = corrected[0];
+        const scaleY = 6371000 * Math.PI / 180;
+        const scaleX = scaleY * Math.cos(origin.lat * Math.PI / 180);
+        const raw: XY[] = [];
+        for (let i = 0; i < corrected.length; i++) {
+            const p = new XY((corrected[i].lon - origin.lon) * scaleX, (corrected[i].lat - origin.lat) * scaleY);
+            if (raw.length === 0 || raw[raw.length - 1].distance(p) >= 0.01) {
+                raw.push(p);
+            }
+        }
+        if (raw.length < 2) {
+            throw new Error('路线至少需要两个不同的点');
+        }
+        const closed = raw[0].distance(raw[raw.length - 1]) <= 15;
+        if (!closed) {
+            const back = raw.slice().reverse().slice(1);
+            for (let i = 0; i < back.length; i++) {
+                raw.push(back[i]);
+            }
+        }
+        const rng = new Noise(seed);
+        const path = new MotionPath(raw, rng.range(3, 8));
+        const offset = closed ? rng.range(0, path.length) : rng.range(0, Math.min(25, path.length / 4));
+        const dir = closed && rng.unit() < 0.5 ? -1 : 1;
+        const base = DataGenerator.clamp(rng.range(2.75, 3.55), low, high);
+        const drift = rng.range(-0.04, 0.03);
+        const stopGoal = target + rng.range(15, 60);
+        const warm = Math.floor(rng.range(3, 8));
+        const cool = Math.floor(rng.range(4, 9));
+        const lane = rng.range(-1.8, 1.8);
+        const wave = rng.range(200, 400);
+        const amplitude = rng.range(0.4, 0.8);
+        const alpha = rng.range(0.10, 0.15);
+        const sigma = rng.range(0.12, 0.18);
+        const cadence = Math.min(rng.range(2.68, 2.95), base / 1.03 - 0.24 * (base - 3.0));
+        const lateralSigma = rng.range(0.8, 1.4);
+        const forwardSigma = rng.range(0.35, 0.7);
+        const skip = rng.range(0.22, 0.33);
+        const phase = Math.floor(rng.range(0, 1000));
+        const turnCoeff = rng.range(0.12, 0.22);
+        const slow = rng.unit() < 0.2;
+        const slowAt = rng.range(0.4, 0.6) * stopGoal;
+        const slowFor = Math.floor(rng.range(6, 13));
+        let slowStarted = -1;
+        let cooling = -1;
+        let s = 0;
+        let v = 0.5;
+        let steps = 0;
+        let reported = 0;
+        let cadenceNoise = 0;
+        let lateral = 0;
+        let forward = 0;
+        const history: XY[] = [];
+        const samples: Sample[] = [];
+        let valid = 0;
+        let next = 0;
+        let lastGap = 1;
+        for (let n = 0; n < 50000; n++) {
+            const time = n;
+            if (slow && slowStarted < 0 && s >= slowAt) {
+                slowStarted = time;
+            }
+            if (n > 0) {
+                const progress = Math.min(time / warm, 1);
+                const ramp = progress * progress * (3 - 2 * progress);
+                let envelope = 0.5 + (base * (1 + drift * Math.min(s / stopGoal, 1)) - 0.5) * ramp;
+                if (slowStarted >= 0 && time - slowStarted < slowFor) {
+                    envelope = 1.65;
+                }
+                if (cooling >= 0) {
+                    envelope = base + (0.6 - base) * Math.min((time - cooling) / cool, 1);
+                }
+                const pos = offset + dir * s;
+                const a = path.tangent(pos, dir);
+                const b = path.tangent(pos + dir * 5, dir);
+                const angle = Math.acos(DataGenerator.clamp(a.x * b.x + a.y * b.y, -1, 1));
+                const desired = envelope * (1 - turnCoeff * Math.min(angle / (Math.PI / 2), 1));
+                const old = v;
+                v = DataGenerator.clamp(v + alpha * (desired - v) + sigma * rng.normal(), 0.1, 5.2);
+                s += (old + v) / 2;
+                cadenceNoise = 0.85 * cadenceNoise + 0.06 * rng.normal();
+                const freq = v >= 1.8 ? DataGenerator.clamp(cadence + 0.24 * (v - 3) + cadenceNoise, 2.3, 3.3) : v >= 0.4 ? 1.4 + 0.45 * v : 0;
+                steps += freq;
+                if (rng.unit() >= 0.08) {
+                    reported = Math.floor(steps);
+                }
+            }
+            lateral = 0.92 * lateral + lateralSigma * Math.sqrt(1 - 0.92 * 0.92) * rng.normal();
+            forward = 0.90 * forward + forwardSigma * Math.sqrt(1 - 0.90 * 0.90) * rng.normal();
+            const pos = offset + dir * s;
+            const center = path.at(pos);
+            const tangent = path.tangent(pos, dir);
+            const side = lane + amplitude * Math.sin(2 * Math.PI * s / wave) + lateral;
+            const x = center.x - side * tangent.y + forward * tangent.x;
+            const y = center.y + side * tangent.x + forward * tangent.y;
+            const observation = new XY(x + 0.12 * rng.normal(), y + 0.12 * rng.normal());
+            if (history.length === 0) {
+                history.push(observation);
+                history.push(observation);
+            }
+            const filtered = new XY(0.15 * history[0].x + 0.70 * history[1].x + 0.15 * observation.x, 0.15 * history[0].y + 0.70 * history[1].y + 0.15 * observation.y);
+            history[0] = history[1];
+            history[1] = observation;
+            if (n === next) {
+                let jitter = 0;
+                if (n > 0) {
+                    const scale = rng.unit() < 0.95 ? 7 : 28;
+                    jitter = Math.floor(DataGenerator.clamp(scale * rng.normal(), -65, 65) + 0.5);
+                }
+                const p = new GpsPoint(Math.floor((origin.lon + filtered.x / scaleX) * 1e7 + 0.5) / 1e7, Math.floor((origin.lat + filtered.y / scaleY) * 1e7 + 0.5) / 1e7);
+                samples.push(new Sample(p, startTimeMs + phase + n * 1000 + jitter, reported));
+                const state = DataGenerator.classify(samples, rules);
+                const i = samples.length - 1;
+                samples[i].state = state;
+                if (i > 0 && state === 0) {
+                    valid += DataGenerator.distance(samples[i - 1].p, p);
+                }
+                if (cooling < 0 && valid >= stopGoal) {
+                    cooling = time;
+                }
+                if (cooling >= 0 && time - cooling >= cool && v <= 0.9) {
+                    break;
+                }
+                lastGap = rng.unit() < (lastGap === 2 ? 0.85 * skip : skip) ? 2 : 1;
+                next = n + lastGap;
+            }
+            if (n === 49999) {
+                throw new Error('模拟达到时间上限，无法满足有效距离');
+            }
+        }
+        const tracks: Track[] = [];
+        let from = 0;
+        let state = samples[1].state;
+        for (let i = 2; i < samples.length; i++) {
+            if (samples[i].state !== state) {
+                tracks.push(DataGenerator.track(samples.slice(from, i), state));
+                from = i - 1;
+                state = samples[i].state;
+            }
+        }
+        tracks.push(DataGenerator.track(samples.slice(from), state));
+        let totalD = 0;
+        let totalT = 0;
+        for (let i = 0; i < tracks.length; i++) {
+            totalD += tracks[i].distance;
+            totalT += tracks[i].duration;
+        }
+        const pace = Math.floor(totalT / ((totalD + 0.01) / 1000));
+        tracks.push(DataGenerator.track(samples.slice(-1), 0, true));
+        const coords: GpsPoint[] = [];
+        const output: TrackSample[] = [];
+        let maxGap = 0;
+        let jumpCount = 0;
+        for (let i = 0; i < samples.length; i++) {
+            coords.push(samples[i].p);
+            output.push(new TrackSample(samples[i].p.lon, samples[i].p.lat, samples[i].time));
+            if (i > 0) {
+                const d = DataGenerator.distance(samples[i - 1].p, samples[i].p);
+                maxGap = Math.max(maxGap, d);
+                if (d > DataGenerator.JUMP_THRESHOLD_M) {
+                    jumpCount++;
+                }
+            }
+        }
+        const actual = DataGenerator.routeDistance(coords);
+        const duration = Math.floor((samples[samples.length - 1].time - samples[0].time) / 1000);
+        const payload: PayloadItem = { fravg: 0, id: rules.id, sid: uuidV4(), signpoints: [], spavg: pace, state: '0', tracks: tracks, userId: userId };
+        log(LogLevel.INFO, `运动仿真 v2：${samples.length} 点，${tracks.length} 段，有效距离 ${valid.toFixed(2)}m`);
+        return new RunOutcome([payload], actual, duration, samples.length, tracks.length, maxGap, jumpCount, DataGenerator.distance(coords[0], coords[coords.length - 1]), output, duration / (actual / 1000) / 60);
     }
-    return result;
-  }
-
-  private static repeatForward(path: GpsPoint[], targetDistance: number): GpsPoint[] {
-    const loopDistance = DataGenerator.routeDistance(path);
-    if (loopDistance <= 0.0) {
-      return path;
-    }
-    const loops = Math.max(1, Math.ceil(targetDistance / loopDistance));
-    const result: GpsPoint[] = [];
-    for (let i = 0; i < loops; i++) {
-      for (let j = 0; j < path.length; j++) {
-        result.push(path[j]);
-      }
-    }
-    return result;
-  }
-
-  // ==================== 轨迹点与分段 ====================
-
-  /** 匀速模型：按累计里程/速度推算每点时间戳（无逐点抖动） */
-  private static generateTrackPoints(
-    coords: GpsPoint[],
-    startTimeMs: number,
-    speedMps: number
-  ): TrackPoint[] {
-    const points: TrackPoint[] = [];
-    let cumDist = 0.0;
-    for (let i = 0; i < coords.length; i++) {
-      if (i > 0) {
-        cumDist += GpsUtil.haversineDistance(
-          coords[i - 1].lat, coords[i - 1].lon,
-          coords[i].lat, coords[i].lon);
-      }
-      const elapsed = speedMps > 0 ? cumDist / speedMps : 0.0;
-      const latLng: LatLng = {
-        latitude: DataGenerator.roundTrack(coords[i].lat),
-        longitude: DataGenerator.roundTrack(coords[i].lon)
-      };
-      const point: TrackPoint = {
-        latLng: latLng,
-        location: `${DataGenerator.fmtTrack(coords[i].lon)},${DataGenerator.fmtTrack(coords[i].lat)}`,
-        step: 0,
-        // 等价 Android (elapsed * 1000).toLong()：向零截断，非四舍五入
-        locatetime: startTimeMs + Math.trunc(elapsed * 1000)
-      };
-      points.push(point);
-    }
-    return points;
-  }
-
-  /** 随机分段：段长在 [5, remaining/3] 之间随机，段状态按 0.8/0.9 概率划分 */
-  private static splitIntoSegments(
-    allPoints: TrackPoint[],
-    totalDurationSec: number,
-    log: (level: LogLevel, msg: string) => void
-  ): Track[] {
-    const tracks: Track[] = [];
-    let idx = 0;
-    while (idx < allPoints.length) {
-      const remainingPoints = allPoints.length - idx;
-      let segmentLength = remainingPoints;
-      if (remainingPoints > DataGenerator.MIN_SEGMENT_POINTS) {
-        const upper = Math.max(DataGenerator.MIN_SEGMENT_POINTS + 1,
-          Math.trunc(remainingPoints / 3) + 1);
-        const r = DataGenerator.MIN_SEGMENT_POINTS
-          + Math.trunc(Math.random() * (upper - DataGenerator.MIN_SEGMENT_POINTS));
-        segmentLength = Math.max(DataGenerator.MIN_SEGMENT_POINTS, r);
-      }
-      const startIdx = idx;
-      const end = Math.min(startIdx + segmentLength, allPoints.length);
-      const segmentPoints: TrackPoint[] = allPoints.slice(startIdx, end);
-      idx += segmentPoints.length;
-
-      let status: string;
-      const rand = Math.random();
-      if (rand < 0.8) {
-        status = 'normal';
-      } else if (rand < 0.9) {
-        status = 'invalid';
-      } else {
-        status = 'stop';
-      }
-      const tstate = status === 'invalid' ? '2' : '0';
-
-      let segmentDistance = 0.0;
-      if (startIdx > 0) {
-        const prev = allPoints[startIdx - 1];
-        const curr = segmentPoints[0];
-        segmentDistance += GpsUtil.haversineDistance(
-          prev.latLng.latitude, prev.latLng.longitude,
-          curr.latLng.latitude, curr.latLng.longitude);
-      }
-      for (let i = 0; i < segmentPoints.length - 1; i++) {
-        segmentDistance += GpsUtil.haversineDistance(
-          segmentPoints[i].latLng.latitude, segmentPoints[i].latLng.longitude,
-          segmentPoints[i + 1].latLng.latitude, segmentPoints[i + 1].latLng.longitude);
-      }
-
-      const startTime = segmentPoints[0].locatetime;
-      const endTime = segmentPoints[segmentPoints.length - 1].locatetime;
-      const track: Track = {
-        counts: segmentPoints.length,
-        distance: segmentDistance,
-        duration: Math.ceil((endTime - startTime) / 1000.0),
-        points: segmentPoints,
-        status: status,
-        trid: uuidV4(),
-        tstate: tstate,
-        stime: Math.trunc(startTime / 1000),
-        etime: Math.trunc(endTime / 1000)
-      };
-      tracks.push(track);
-    }
-    if (totalDurationSec <= 0) {
-      log(LogLevel.WARN, '轨迹总时长异常');
-    }
-    return tracks;
-  }
 }

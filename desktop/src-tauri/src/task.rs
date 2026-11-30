@@ -1,8 +1,4 @@
-use crate::{
-    api::Session,
-    route::{self, Point},
-    settings::RunConfig,
-};
+use crate::{api::Session, route::Point, settings::RunConfig};
 use chrono::{Duration, Local, NaiveDate, TimeZone};
 use rand::Rng;
 use serde_json::{json, Value};
@@ -31,7 +27,6 @@ pub enum Event {
 }
 
 pub const MAX_LOOKBACK_DAYS: i64 = 120;
-pub const VALID_TRACK_RATIO: f64 = 0.9;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Schedule {
@@ -93,71 +88,46 @@ pub fn generate(
     start_ms: i64,
     rules: &Value,
 ) -> Result<Preview, String> {
-    let mut rng = rand::rng();
-    let pace: f64 = rng.random_range(240.0..=360.0);
-    let speed = 1_000.0 / pace;
-    let points = route::resample(
-        &route::corrected(points),
-        config.distance_km * 1_000.0 / VALID_TRACK_RATIO,
-        speed * 3.0,
+    generate_seeded(
+        points,
+        config,
+        user,
+        start_ms,
+        rules,
+        rand::rng().random_range(1..2_147_483_647),
+    )
+}
+
+/// Fixed-seed entry point for offline, reproducible comparisons. UUIDs remain unique.
+pub fn generate_seeded(
+    points: &[Point],
+    config: &RunConfig,
+    user: &str,
+    start_ms: i64,
+    rules: &Value,
+    seed: i64,
+) -> Result<Preview, String> {
+    let min = rules["rules"]["spmin"].as_f64().unwrap_or(180.0);
+    let max = rules["rules"]["spmax"].as_f64().unwrap_or(540.0);
+    let result = crate::motion::generate(
+        points,
+        config.distance_km * 1_000.0,
+        start_ms,
+        min,
+        max,
+        seed,
     )?;
-    let mut traveled = 0.0;
-    let timed: Vec<Value>=points.iter().enumerate().map(|(i,p)| {
-        if i>0 { traveled+=route::haversine(points[i-1],*p); }
-        json!({"latLng":{"latitude":p.lat,"longitude":p.lon},"location":format!("{:.14},{:.14}",p.lon,p.lat),"step":0,"locatetime":start_ms+(traveled/speed*1_000.0) as i64})
-    }).collect();
-    let duration_s = (traveled / speed).floor().max(1.0) as i64;
-    let mut tracks = Vec::new();
-    let mut offset = 0;
-    while offset < timed.len() {
-        let remaining = timed.len() - offset;
-        let length = if remaining <= 5 {
-            remaining
-        } else {
-            rng.random_range(5..=(remaining / 3).max(5)).min(remaining)
-        };
-        let slice = &timed[offset..offset + length];
-        let segment = &points[offset..offset + length];
-        let boundary = if offset > 0 {
-            route::haversine(points[offset - 1], points[offset])
-        } else {
-            0.0
-        };
-        let start = slice[0]["locatetime"].as_i64().ok_or("轨迹时间无效")?;
-        let end = slice[length - 1]["locatetime"]
-            .as_i64()
-            .ok_or("轨迹时间无效")?;
-        let choice: f64 = rng.random();
-        let status = if choice < 0.8 {
-            "normal"
-        } else if choice < 0.9 {
-            "invalid"
-        } else {
-            "stop"
-        };
-        tracks.push(json!({"counts":length,"distance":route::distance(segment) + boundary,"duration":((end-start) as f64/1_000.0).ceil() as i64,
-            "points":slice,"status":status,"trid":Uuid::new_v4().to_string(),"tstate":if status=="invalid" {"2"} else {"0"},"stime":start/1_000,"etime":end/1_000}));
-        offset += length;
-    }
-    let mut id = rules["rules"]["id"].as_i64().unwrap_or(6);
+    let mut id = rules["rules"]["id"].as_i64().unwrap_or(9);
     if id == 6 {
         id = 9;
     }
-    let min = rules["rules"]["spmin"].as_f64().unwrap_or(180.0) / 60.0;
-    let max = rules["rules"]["spmax"].as_f64().unwrap_or(540.0) / 60.0;
-    if !min.is_finite() || !max.is_finite() || min > max {
-        return Err("服务器配速规则无效".into());
-    }
-    let spavg = (duration_s as f64 / (traveled / 1_000.0) / 60.0)
-        .round()
-        .max(min.ceil())
-        .min(max.floor());
-    let payload = json!([{"fravg":0,"id":id,"sid":Uuid::new_v4().to_string(),"signpoints":[],"spavg":spavg,"state":"0","tracks":tracks,"userId":user}]);
+    let payload = json!([{"fravg":0,"id":id,"sid":Uuid::new_v4().to_string(),
+        "signpoints":[],"spavg":result.pace,"state":"0","tracks":result.tracks,"userId":user}]);
     Ok(Preview {
-        points,
+        points: result.points,
         payload,
-        distance_m: traveled,
-        duration_s,
+        distance_m: result.distance,
+        duration_s: result.duration,
     })
 }
 
@@ -279,43 +249,9 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::route;
     #[test]
-    fn generated_payload_preserves_contract_and_monotonic_time() {
-        let points = route::parse(route::DEFAULT_ROUTE).unwrap();
-        let config = RunConfig::parse("1", "4", "2026-10-15", "08:00:00").unwrap();
-        let preview = generate(
-            &points,
-            &config,
-            "offline-test",
-            1_700_000_000_000,
-            &json!({"rules":{"id":6,"spmin":180,"spmax":540}}),
-        )
-        .unwrap();
-        let expected_m = 4_000.0 / VALID_TRACK_RATIO;
-        assert!((preview.distance_m - expected_m).abs() < 0.2);
-        assert!((1_000..=1_800).contains(&preview.duration_s));
-        assert_eq!(preview.payload[0]["id"], 9);
-        let tracks = preview.payload[0]["tracks"].as_array().unwrap();
-        let mut previous = 0;
-        let mut count = 0;
-        let mut track_dist_sum = 0.0;
-        for track in tracks {
-            let ps = track["points"].as_array().unwrap();
-            assert_eq!(track["counts"], ps.len());
-            track_dist_sum += track["distance"].as_f64().unwrap();
-            for point in ps {
-                let time = point["locatetime"].as_i64().unwrap();
-                assert!(time >= previous);
-                previous = time;
-                count += 1;
-            }
-        }
-        assert_eq!(count, preview.points.len());
-        assert!((track_dist_sum - preview.distance_m).abs() < 0.1);
-        assert!(route::jumps(&preview.points) == 0);
-    }
-    #[test]
-    fn generated_distance_compensates_invalid_track_ratio() {
+    fn generated_payload_uses_seconds_and_reaches_target() {
         let points = route::parse(route::DEFAULT_ROUTE).unwrap();
         for distance in ["1.2", "1.21", "4", "5"] {
             let config = RunConfig::parse("1", distance, "2026-10-15", "08:00:00").unwrap();
@@ -327,12 +263,10 @@ mod tests {
                 &json!({"rules":{"id":6,"spmin":180,"spmax":540}}),
             )
             .unwrap();
-            let expected = config.distance_km * 1_000.0 / VALID_TRACK_RATIO;
-            assert!(
-                (preview.distance_m - expected).abs() < 0.2,
-                "target {distance} km, generated {} m",
-                preview.distance_m
-            );
+            assert_eq!(preview.payload[0]["id"], 9);
+            assert!((180..=540).contains(&preview.payload[0]["spavg"].as_i64().unwrap()));
+            assert!(preview.distance_m >= config.distance_km * 1000.0);
+            assert_eq!(route::jumps(&preview.points), 0);
         }
     }
 

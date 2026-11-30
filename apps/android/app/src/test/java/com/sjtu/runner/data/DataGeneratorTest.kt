@@ -1,6 +1,10 @@
 package com.sjtu.runner.data
 
 import com.sjtu.runner.network.PointRules
+import com.google.gson.JsonParser
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +59,7 @@ class DataGeneratorTest {
             startTimeMs = 1_700_000_000_000L,
             rules = rules,
             truncateToTarget = truncate,
+            seed = 42,
             log = { level, msg -> logs.add(level to msg) }
         )
     }
@@ -68,7 +73,7 @@ class DataGeneratorTest {
     @Test
     fun truncateModeReachesTargetDistance() {
         val outcome = run(4_000.0)
-        assertTrue("实际距离应接近 4000m / 0.9 补偿目标，实际 ${outcome.distanceM}", outcome.distanceM in 4_400.0..4_500.0)
+        assertTrue("实际距离应覆盖有效目标与起止过渡，实际 ${outcome.distanceM}", outcome.distanceM in 4_000.0..4_500.0)
         assertTrue("轨迹点应足够密集，实际 ${outcome.pointCount}", outcome.pointCount > 150)
         assertEquals(outcome.pointCount, outcome.samples.size)
         assertEquals(0, outcome.jumpCount)
@@ -84,15 +89,15 @@ class DataGeneratorTest {
     @Test
     fun tooLongRouteIsTruncatedToTarget() {
         val outcome = run(500.0)
-        assertTrue("削减后应接近 500m / 0.9，实际 ${outcome.distanceM}", outcome.distanceM in 540.0..580.0)
+        assertTrue("削减后应覆盖有效目标与起止过渡，实际 ${outcome.distanceM}", outcome.distanceM in 500.0..750.0)
     }
 
     @Test
-    fun paceIsClampedInsidePointRules() {
+    fun paceIsReportedInSecondsPerKilometer() {
         repeat(8) {
             val outcome = run(4_000.0)
             val spAvg = (outcome.payload.first()["spavg"] as Int)
-            assertTrue("配速 $spAvg 分钟/公里应在规则区间内", spAvg in 3..9)
+            assertTrue("配速 $spAvg 秒/公里应在规则区间内", spAvg in 180..540)
         }
     }
 
@@ -112,21 +117,27 @@ class DataGeneratorTest {
         assertTrue("应拆分为多个轨迹段，实际 ${tracks.size}", tracks.size > 1)
         assertEquals(outcome.segmentCount, tracks.size)
 
-        var pointTotal = 0
+        val uniqueTimes = mutableSetOf<Long>()
+        var previous: Map<String, Any>? = null
+        var validDistance = 0.0
         tracks.forEach { track ->
             @Suppress("UNCHECKED_CAST")
             val points = track["points"] as List<Map<String, Any>>
             assertEquals(track["counts"], points.size)
-            pointTotal += points.size
+            if (previous != null) assertEquals(previous, points.first())
+            previous = points.last()
+            if (track["status"] == "normal") validDistance += (track["distance"] as Double) - 0.01
+            assertTrue(track["tstate"] is Int)
+            assertTrue(!track.containsKey("stime") && !track.containsKey("etime"))
             assertTrue(track["status"] in listOf("normal", "invalid", "stop"))
-            // 末段可能只剩 1 个点，此时时长为 0，与电脑版行为一致
-            assertTrue((track["stime"] as Int) <= (track["etime"] as Int))
+            // 最后一段为单点结束段，时长为 0。
             assertTrue((track["duration"] as Int) >= 0)
             assertTrue((track["counts"] as Int) > 0)
             assertTrue((track["trid"] as String).isNotBlank())
             points.forEach { point ->
+                uniqueTimes.add(point["locatetime"] as Long)
                 val location = point["location"] as String
-                assertTrue("坐标应保留 7 位小数: $location", Regex("""^-?\d+\.\d{7},-?\d+\.\d{7}$""").matches(location))
+                assertTrue("坐标应最多 7 位小数: $location", Regex("""^-?\d+\.\d{1,7},-?\d+\.\d{1,7}$""").matches(location))
                 @Suppress("UNCHECKED_CAST")
                 val latLng = point["latLng"] as Map<String, Double>
                 val latitude = latLng["latitude"] ?: error("缺少 latitude")
@@ -135,6 +146,51 @@ class DataGeneratorTest {
                 assertTrue(longitude in 121.42..121.45)
             }
         }
-        assertEquals(outcome.pointCount, pointTotal)
+        assertEquals(outcome.pointCount, uniqueTimes.size)
+        assertTrue(validDistance >= 4000.0)
+        assertEquals("stop", tracks.last()["status"])
+        assertEquals(1, tracks.last()["counts"])
     }
+    @Test
+    fun seededPointStreamsMatchSharedFixture() {
+        val fixtureFile = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .map { File(it, "tests/fixtures/motion-v2.json") }.first { it.isFile }
+        val fixture = JsonParser.parseString(fixtureFile.readText()).asJsonObject
+        val route = fixture["route"].asJsonArray.map { val p=it.asJsonArray; p[0].asDouble to p[1].asDouble }
+        for (element in fixture["expected"].asJsonArray) {
+            val expected=element.asJsonObject
+            val result=DataGenerator.generate(route,"offline-test",fixture["target_m"].asDouble,
+                fixture["start_ms"].asLong,seed=expected["seed"].asLong,log={_,_->})
+            @Suppress("UNCHECKED_CAST")
+            val tracks=result.payload[0]["tracks"] as List<Map<String,Any>>
+            @Suppress("UNCHECKED_CAST")
+            val points=tracks.flatMap {it["points"] as List<Map<String,Any>>}.distinctBy {it["locatetime"]}
+            val text=points.joinToString("") {p ->
+                @Suppress("UNCHECKED_CAST")
+                val ll=p["latLng"] as Map<String,Double>
+                String.format(Locale.ROOT,"%.7f,%.7f,%d,%d\n",ll["longitude"],ll["latitude"],p["locatetime"],p["step"])
+            }
+            val hash=MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") {"%02x".format(it)}
+            assertEquals(expected["fingerprint_sha256"].asString,hash)
+            assertEquals(expected["point_count"].asInt,result.pointCount)
+            assertEquals(expected["track_count"].asInt,result.segmentCount)
+            assertEquals(expected["spavg"].asInt,result.payload[0]["spavg"])
+            assertEquals(expected["distance_m"].asDouble,result.distanceM,1e-5)
+        }
+    }
+
+    @Test
+    fun invalidParametersAreRejectedBeforeExpansion() {
+        for (target in listOf(Double.NaN,Double.POSITIVE_INFINITY,-1.0,1e12)) {
+            var rejected=false
+            try { DataGenerator.generate(defaultRoute,"offline-test",target,0,log={_,_->}) }
+            catch (_: IllegalArgumentException) { rejected=true }
+            assertTrue(rejected)
+        }
+        var rejected=false
+        try { DataGenerator.generate(listOf(defaultRoute[0],defaultRoute[0]),"offline-test",1200.0,0,log={_,_->}) }
+        catch (_: IllegalArgumentException) { rejected=true }
+        assertTrue(rejected)
+    }
+
 }
