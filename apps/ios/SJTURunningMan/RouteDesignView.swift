@@ -6,27 +6,23 @@
 //
 
 import SwiftUI
-import MapKit
+import WebKit
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 struct RouteDesignView: View {
     @Environment(\.dismiss) private var dismiss
-
-    @State private var waypoints: [Waypoint] = []
-    @State private var routeName = ""
-    @State private var selectedWaypointId: UUID?
-
-    @State private var camera: MapCameraPosition = .region(MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 31.031, longitude: 121.438),
-        span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
-    ))
+    @State private var errorMessage: String?
 
     var body: some View {
-        NavigationView {
-            ZStack(alignment: .top) {
-                mapView
-                toolbarView
-                bottomDeleteButton
-            }
+        NavigationStack {
+            RouteDesignWebView(
+                onSaved: { dismiss() },
+                onError: { message in errorMessage = message }
+            )
             .navigationTitle("设计路线")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -36,175 +32,136 @@ struct RouteDesignView: View {
                     Button("取消") { dismiss() }
                 }
             }
-        }
-    }
-
-    // MARK: - Map
-
-    private var mapView: some View {
-        MapReader { proxy in
-            Map(position: $camera, selection: $selectedWaypointId) {
-                if waypoints.count >= 2 {
-                    MapPolyline(coordinates: waypoints.map { $0.coord })
-                        .stroke(.blue, lineWidth: 3)
-                }
-                ForEach(waypoints) { wp in
-                    Annotation("", coordinate: wp.coord) {
-                        waypointMarker(for: wp)
-                    }
-                    .tag(wp.id)
-                }
-            }
-            .mapStyle(.standard)
-            .onTapGesture { position in
-                guard let coord = proxy.convert(position, from: .local) else { return }
-                let newWp = Waypoint(index: waypoints.count + 1, coord: coord)
-                waypoints.append(newWp)
-                selectedWaypointId = nil
+            .alert("无法保存路线", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("确定", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
             }
         }
-    }
-
-    private func waypointMarker(for wp: Waypoint) -> some View {
-        ZStack {
-            Circle()
-                .fill(wp.id == selectedWaypointId ? Color.red : Color.blue)
-                .frame(width: 28, height: 28)
-            Text("\(wp.index)")
-                .font(.caption2)
-                .bold()
-                .foregroundColor(.white)
-        }
-        .shadow(radius: 2)
-    }
-
-    // MARK: - Toolbar
-
-    private var toolbarView: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                TextField("路线名称", text: $routeName)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 200)
-
-                Text("\(waypoints.count) 个点")
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.thinMaterial)
-                    .cornerRadius(8)
-
-                Spacer()
-
-                Button(role: .destructive) {
-                    waypoints.removeAll()
-                    selectedWaypointId = nil
-                } label: {
-                    Label("清除", systemImage: "trash")
-                        .font(.caption)
-                }
-                .disabled(waypoints.isEmpty)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.thinMaterial)
-                .cornerRadius(8)
-
-                Button {
-                    saveRoute()
-                } label: {
-                    Label("保存", systemImage: "square.and.arrow.down")
-                        .font(.caption)
-                }
-                .disabled(waypoints.count < 2 || routeName.trimmingCharacters(in: .whitespaces).isEmpty)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.thinMaterial)
-                .cornerRadius(8)
-            }
-            .padding(10)
-            .background(.ultraThinMaterial)
-            .cornerRadius(12)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-
-            if waypoints.isEmpty {
-                Text("点击地图添加路径点，至少需要 2 个点")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(6)
-                    .background(.ultraThinMaterial)
-                    .cornerRadius(8)
-            }
-
-            Spacer()
-        }
-    }
-
-    // MARK: - Bottom Delete
-
-    @ViewBuilder
-    private var bottomDeleteButton: some View {
-        if let selectedId = selectedWaypointId {
-            VStack {
-                Spacer()
-                HStack {
-                    Button(role: .destructive) {
-                        waypoints.removeAll { $0.id == selectedId }
-                        selectedWaypointId = nil
-                        reindexWaypoints()
-                    } label: {
-                        let idx = waypoints.first(where: { $0.id == selectedId })?.index ?? 0
-                        Label("删除点 #\(idx)", systemImage: "xmark.circle.fill")
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.ultraThinMaterial)
-                    .cornerRadius(8)
-
-                    Button {
-                        selectedWaypointId = nil
-                    } label: {
-                        Text("取消")
-                            .font(.caption)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
-                    .background(.thinMaterial)
-                    .cornerRadius(8)
-                }
-                .padding(.bottom, 20)
-            }
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func reindexWaypoints() {
-        for i in waypoints.indices {
-            waypoints[i].index = i + 1
-        }
-    }
-
-    private static func gcj02ToBd09(lon: Double, lat: Double) -> Coord {
-        let xPi = Double.pi * 3000.0 / 180.0
-        let z = sqrt(lon * lon + lat * lat) + 0.00002 * sin(lat * xPi)
-        let theta = atan2(lat, lon) + 0.000003 * cos(lon * xPi)
-        return Coord(lon: z * cos(theta) + 0.0065, lat: z * sin(theta) + 0.006)
-    }
-
-    private func saveRoute() {
-        let name = routeName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, waypoints.count >= 2 else { return }
-        let coords = waypoints.map { Self.gcj02ToBd09(lon: $0.coord.longitude, lat: $0.coord.latitude) }
-        _ = RouteManager.shared.saveCustomRoute(name: name, coordinates: coords)
-        dismiss()
     }
 }
 
-// MARK: - Waypoint Model
+private final class RouteDesignWebCoordinator: NSObject, WKScriptMessageHandler {
+    static let handlerName = "onSaveRoute"
 
-private struct Waypoint: Identifiable {
-    let id = UUID()
-    var index: Int
-    let coord: CLLocationCoordinate2D
+    private let onSaved: () -> Void
+    private let onError: (String) -> Void
+    private var isSaving = false
+
+    init(onSaved: @escaping () -> Void, onError: @escaping (String) -> Void) {
+        self.onSaved = onSaved
+        self.onError = onError
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.handlerName, !isSaving else { return }
+        guard let body = message.body as? [String: Any],
+              let rawName = body["name"] as? String,
+              let pointsJSON = body["points"] as? String else {
+            onError("路线数据格式无效")
+            return
+        }
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            onError("请填写路线名称")
+            return
+        }
+        let coords = parseBD09Points(pointsJSON)
+        guard coords.count >= 2 else {
+            onError("坐标点无效，至少需要 2 个点")
+            return
+        }
+
+        isSaving = true
+        if RouteManager.shared.saveCustomRoute(name: name, coordinates: coords) != nil {
+            onSaved()
+        } else {
+            isSaving = false
+            onError("写入路线文件失败，请重试")
+        }
+    }
+
+    private func parseBD09Points(_ json: String) -> [Coord] {
+        guard let data = json.data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        return list.compactMap { item in
+            guard let lng = (item["lng"] as? NSNumber)?.doubleValue,
+                  let lat = (item["lat"] as? NSNumber)?.doubleValue,
+                  lng.isFinite, lat.isFinite,
+                  abs(lng) <= 180.0, abs(lat) <= 90.0 else {
+                return nil
+            }
+            return Coord(lon: lng, lat: lat)
+        }
+    }
 }
+
+private func loadRouteDesignHTML(into webView: WKWebView) {
+    guard let url = Bundle.main.url(forResource: "route_design", withExtension: "html"),
+          let html = try? String(contentsOf: url, encoding: .utf8) else {
+        return
+    }
+    webView.loadHTMLString(html, baseURL: URL(string: "https://sjtu-runner.local/"))
+}
+
+#if canImport(UIKit)
+private struct RouteDesignWebView: UIViewRepresentable {
+    let onSaved: () -> Void
+    let onError: (String) -> Void
+
+    func makeCoordinator() -> RouteDesignWebCoordinator {
+        RouteDesignWebCoordinator(onSaved: onSaved, onError: onError)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let controller = WKUserContentController()
+        controller.add(context.coordinator, name: RouteDesignWebCoordinator.handlerName)
+        let config = WKWebViewConfiguration()
+        config.userContentController = controller
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.scrollView.bounces = false
+        loadRouteDesignHTML(into: webView)
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: RouteDesignWebCoordinator) {
+        webView.stopLoading()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: RouteDesignWebCoordinator.handlerName)
+    }
+}
+#else
+private struct RouteDesignWebView: NSViewRepresentable {
+    let onSaved: () -> Void
+    let onError: (String) -> Void
+
+    func makeCoordinator() -> RouteDesignWebCoordinator {
+        RouteDesignWebCoordinator(onSaved: onSaved, onError: onError)
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let controller = WKUserContentController()
+        controller.add(context.coordinator, name: RouteDesignWebCoordinator.handlerName)
+        let config = WKWebViewConfiguration()
+        config.userContentController = controller
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        loadRouteDesignHTML(into: webView)
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {}
+
+    static func dismantleNSView(_ webView: WKWebView, coordinator: RouteDesignWebCoordinator) {
+        webView.stopLoading()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: RouteDesignWebCoordinator.handlerName)
+    }
+}
+#endif

@@ -1,42 +1,52 @@
 package com.sjtu.runner.ui.components
 
-import androidx.compose.foundation.Canvas
+import android.annotation.SuppressLint
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import com.sjtu.runner.data.DataGenerator
+import androidx.compose.ui.viewinterop.AndroidView
 import com.sjtu.runner.data.TrackSample
-import com.sjtu.runner.ui.theme.LocalAppColors
-import com.sjtu.runner.utils.GpsUtil
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
 
-/** 按所选路线坐标绘制等比轮廓，自动缩放，跳段高亮。 */
+private class PreviewWebViewState(
+    var pageLoaded: Boolean = false,
+    var pendingJson: String = "[]",
+    var lastSentJson: String? = null,
+    var lastSamples: List<TrackSample>? = null
+)
+
+private fun encodeSamplesJson(samples: List<TrackSample>): String {
+    val sb = StringBuilder(samples.size * 32 + 2)
+    sb.append('[')
+    var first = true
+    for (sample in samples) {
+        if (!sample.longitude.isFinite() || !sample.latitude.isFinite()) continue
+        if (!first) sb.append(',')
+        first = false
+        sb.append("{\"lon\":").append(sample.longitude)
+            .append(",\"lat\":").append(sample.latitude).append('}')
+    }
+    sb.append(']')
+    return sb.toString()
+}
+
+/** 使用内嵌 Leaflet + OpenStreetMap 预览路线（GCJ02 采样在页面内转 WGS84），离线时自动回退轮廓绘制。 */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun RoutePreviewCanvas(
     samples: List<TrackSample>,
     modifier: Modifier = Modifier,
-    jumpCount: Int = 0
+    @Suppress("UNUSED_PARAMETER") jumpCount: Int = 0
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val startColor = LocalAppColors.current.success
-    val endColor = MaterialTheme.colorScheme.tertiary
-    val jumpColor = MaterialTheme.colorScheme.error
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (samples.size < 2) {
             Text(
@@ -46,78 +56,54 @@ fun RoutePreviewCanvas(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val lons = samples.map { it.longitude }
-                val lats = samples.map { it.latitude }
-                val minLon = lons.min(); val maxLon = lons.max()
-                val minLat = lats.min(); val maxLat = lats.max()
+            val samplesJson = remember(samples) { encodeSamplesJson(samples) }
+            val state = remember { PreviewWebViewState(pendingJson = samplesJson) }
 
-                val spanLon = max(maxLon - minLon, 1e-6)
-                val spanLat = max(maxLat - minLat, 1e-6)
-
-                // 纬度方向按 cos(lat) 压缩，保证形状比例正确
-                val latScale = cos(Math.toRadians((minLat + maxLat) / 2.0))
-                val availableW = size.width - 24.dp.toPx()
-                val availableH = size.height - 24.dp.toPx()
-                val scale = min(availableW / spanLon, availableH / (spanLat * latScale))
-
-                val drawnW = spanLon * scale
-                val drawnH = spanLat * latScale * scale
-                val offsetX = (size.width - drawnW) / 2f
-                val offsetY = (size.height - drawnH) / 2f
-
-                fun toOffset(sample: TrackSample): Offset {
-                    val x = offsetX + (sample.longitude - minLon) * scale
-                    val y = offsetY + (maxLat - sample.latitude) * scale * latScale
-                    return Offset(x.toFloat(), y.toFloat())
-                }
-
-                val path = Path().apply {
-                    val first = toOffset(samples.first())
-                    moveTo(first.x, first.y)
-                    samples.drop(1).forEach { sample ->
-                        val point = toOffset(sample)
-                        lineTo(point.x, point.y)
-                    }
-                }
-
-                drawPath(
-                    path = path,
-                    color = primary.copy(alpha = 0.85f),
-                    style = Stroke(
-                        width = 2.5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(14f, 6f),
-                            0f
+            AndroidView(
+                factory = { context ->
+                    WebView(context).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
                         )
-                    )
-                )
-
-                // 跳段高亮
-                if (jumpCount > 0) {
-                    for (i in 0 until samples.size - 1) {
-                        val a = samples[i]; val b = samples[i + 1]
-                        val dist = GpsUtil.haversineDistance(a.latitude, a.longitude, b.latitude, b.longitude)
-                        if (dist > DataGenerator.JUMP_THRESHOLD_M) {
-                            drawLine(
-                                color = jumpColor.copy(alpha = 0.9f),
-                                start = toOffset(a),
-                                end = toOffset(b),
-                                strokeWidth = 3.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        setOnTouchListener { v, _ ->
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            false
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                state.pageLoaded = true
+                                val payload = state.pendingJson
+                                state.lastSentJson = payload
+                                view?.evaluateJavascript("window.setRouteData($payload)", null)
+                            }
+                        }
+                        loadUrl("file:///android_asset/route_preview.html")
+                    }
+                },
+                update = { webView ->
+                    if (state.lastSamples !== samples) {
+                        state.lastSamples = samples
+                        state.pendingJson = samplesJson
+                        if (state.pageLoaded && state.lastSentJson != samplesJson) {
+                            state.lastSentJson = samplesJson
+                            webView.evaluateJavascript("window.setRouteData($samplesJson)", null)
                         }
                     }
-                }
-
-                val start = toOffset(samples.first())
-                val end = toOffset(samples.last())
-                drawCircle(color = gridColor, radius = 9.dp.toPx(), center = start, style = Stroke(width = 1.dp.toPx()))
-                drawCircle(color = gridColor, radius = 9.dp.toPx(), center = end, style = Stroke(width = 1.dp.toPx()))
-                drawCircle(color = startColor, radius = 6.dp.toPx(), center = start)
-                drawCircle(color = endColor, radius = 6.dp.toPx(), center = end)
-            }
+                },
+                onRelease = { webView ->
+                    state.pageLoaded = false
+                    webView.stopLoading()
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

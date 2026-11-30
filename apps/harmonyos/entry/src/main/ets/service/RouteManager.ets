@@ -170,9 +170,11 @@ export class RouteManager {
       return false;
     }
 
-    // 删除文件
+    // 删除文件（仅允许删除路线目录下的文件，防止路径穿越）
     try {
-      if (fs.accessSync(routeToDelete.filePath)) {
+      const prefix = `${this.routesDirPath}/`;
+      if (this.routesDirPath.length > 0 && routeToDelete.filePath.startsWith(prefix)
+        && !routeToDelete.filePath.includes('..') && fs.accessSync(routeToDelete.filePath)) {
         fs.unlinkSync(routeToDelete.filePath);
       }
     } catch (e) {

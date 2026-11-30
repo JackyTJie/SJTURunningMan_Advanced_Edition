@@ -33,7 +33,7 @@ All platforms **default to OpenStreetMap for route preview and route design**, w
 ## Route planner (desktop)
 
 1. Click "Design route" on the Routes page to open the embedded planner over loopback HTTP. Keep the client running to reload it, and reopen from the app after restarting the client.
-2. Click points on the map to trace a route (Baidu Maps by default, switchable to OpenStreetMap in the page).
+2. Click points on the map to trace a route (OpenStreetMap by default, switchable to Baidu Maps as a fallback in the page).
 3. You can **add, remove individual points, or clear all points**.
 4. Click "Download route txt" to get `custom_route.txt`.
 5. Back on the Routes page, click **Import TXT** to import it.
@@ -59,7 +59,7 @@ The route is copied into the **`routes/` folder in the OS user data directory** 
 
 A route with no red segments and close endpoints is a valid built-in candidate.
 
-## Route design (Android / HarmonyOS)
+## Route design (Android / iOS / HarmonyOS)
 
 1. Open the route design page and tap points **in order**.
 2. More points fit better. **Order matters, and start/finish should be close.**

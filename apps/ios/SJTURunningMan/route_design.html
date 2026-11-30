@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>设计跑步路线</title>
+    <style>
+        :root {
+            --primary: #01689B;
+            --primary-dark: #003D67;
+            --secondary: #E87525;
+            --error: #EF4444;
+            --success: #10B981;
+            --bg: #F8FAFC;
+            --surface: #FFFFFF;
+            --text-primary: #1E293B;
+            --text-secondary: #64748B;
+            --border: #E2E8F0;
+            --glass-bg: rgba(255, 255, 255, 0.92);
+            --glass-border: rgba(255, 255, 255, 0.5);
+            --glass-shadow: rgba(0, 0, 0, 0.12);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #17181c;
+                --surface: #1E1E1E;
+                --text-primary: #E2E8F0;
+                --text-secondary: #94A3B8;
+                --border: #374151;
+                --glass-bg: rgba(30, 30, 30, 0.92);
+                --glass-border: rgba(255, 255, 255, 0.1);
+                --glass-shadow: rgba(0, 0, 0, 0.4);
+            }
+            .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
+        }
+        .leaflet-tile-pane { filter: grayscale(1) contrast(1.04) brightness(1.01); }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body, html, #map-container {
+            width: 100%; height: 100%; overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+        }
+        #toolbar {
+            position: absolute; top: 12px; left: 12px; right: 12px;
+            background: var(--glass-bg); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border); border-radius: 18px; padding: 14px;
+            box-shadow: 0 8px 32px var(--glass-shadow); z-index: 1000;
+        }
+        .toolbar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+        .toolbar-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+        .provider-select {
+            font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 8px;
+            border: 1px solid var(--border); background: var(--surface); color: var(--text-primary);
+        }
+        .route-name-input {
+            width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 12px;
+            font-size: 14px; background: var(--surface); color: var(--text-primary); margin-bottom: 10px;
+        }
+        .route-name-input:focus { outline: none; border-color: var(--primary); }
+        .stats-row {
+            display: flex; justify-content: space-between; align-items: center; gap: 8px;
+            background: rgba(1, 104, 155, 0.08); border-radius: 12px; padding: 8px 12px; margin-bottom: 10px;
+            font-size: 12px; color: var(--text-secondary);
+        }
+        .stats-row strong { color: var(--primary); font-size: 14px; }
+        .button-group { display: flex; gap: 10px; }
+        .btn {
+            flex: 1; padding: 10px 12px; border: none; border-radius: 12px; font-size: 14px; font-weight: 600;
+            cursor: pointer; touch-action: manipulation;
+        }
+        .btn-delete { background: rgba(239, 68, 68, 0.12); color: var(--error); }
+        .btn-save { background: var(--primary); color: #fff; }
+        .btn-save:disabled { background: var(--text-secondary); opacity: 0.5; cursor: not-allowed; }
+        .hint-text { font-size: 11px; color: var(--text-secondary); text-align: center; margin-top: 8px; }
+        .map-controls {
+            position: absolute; right: 14px; bottom: 24px; display: flex; flex-direction: column; gap: 8px; z-index: 999;
+        }
+        .map-btn {
+            width: 44px; height: 44px; border-radius: 50%; background: var(--glass-bg);
+            border: 1px solid var(--glass-border); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+            color: var(--text-primary); font-size: 18px; font-weight: 700; cursor: pointer;
+        }
+        .toast {
+            position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+            background: var(--surface); color: var(--text-primary); padding: 10px 18px; border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2); font-size: 13px; z-index: 2000;
+            opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+        }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <div id="toolbar">
+        <div class="toolbar-top">
+            <span class="toolbar-title">设计跑步路线</span>
+            <select id="provider" class="provider-select" aria-label="地图引擎">
+                <option value="osm" selected>OSM（默认）</option>
+                <option value="baidu">百度（备选）</option>
+            </select>
+        </div>
+        <input type="text" id="routeName" class="route-name-input" placeholder="路线名称，例如：夜跑路线" autocomplete="off">
+        <div class="stats-row">
+            <span>点数 <strong id="pointCount">0</strong></span>
+            <span>里程 <strong id="routeDist">0.00 km</strong></span>
+            <span>首尾 <strong id="closeDist">--</strong></span>
+        </div>
+        <div class="button-group">
+            <button class="btn btn-delete" id="clearBtn" onclick="clearAllPoints()">清除</button>
+            <button class="btn btn-save" id="saveBtn" onclick="saveRoute()" disabled>保存路线</button>
+        </div>
+        <div class="hint-text" id="mapStatus">点击地图添加点位，点击标记可删除</div>
+    </div>
+
+    <div id="map-container"></div>
+
+    <div class="map-controls">
+        <button class="map-btn" onclick="zoomIn()" aria-label="放大">+</button>
+        <button class="map-btn" onclick="zoomOut()" aria-label="缩小">−</button>
+        <button class="map-btn" onclick="centerLocation()" aria-label="定位">◎</button>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        var PI = 3.1415926535897932384626;
+        var X_PI = PI * 3000.0 / 180.0;
+        var BAIDU_AK = 'edf4f74200f4c196a9a57c7c472809d9';
+        var CENTER_BD09 = { lng: 121.442938, lat: 31.031599 };
+
+        function outOfChina(lng, lat) {
+            return !(72.004 <= lng && lng <= 137.8347 && 0.8293 <= lat && lat <= 55.8271);
+        }
+        function transformLat(x, y) {
+            var r = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+            r += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+            r += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
+            r += (160.0 * Math.sin(y / 12.0 * PI) + 320 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
+            return r;
+        }
+        function transformLng(x, y) {
+            var r = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+            r += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+            r += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
+            r += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
+            return r;
+        }
+        function wgs84ToGcj02(lng, lat) {
+            if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
+            var a = 6378245.0, ee = 0.00669342162296594323;
+            var dLat = transformLat(lng - 105.0, lat - 35.0);
+            var dLng = transformLng(lng - 105.0, lat - 35.0);
+            var radLat = lat / 180.0 * PI;
+            var magic = 1 - ee * Math.sin(radLat) * Math.sin(radLat);
+            var sqrtMagic = Math.sqrt(magic);
+            dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * PI);
+            dLng = (dLng * 180.0) / (a / sqrtMagic * Math.cos(radLat) * PI);
+            return { lng: lng + dLng, lat: lat + dLat };
+        }
+        function gcj02ToWgs84(lng, lat) {
+            if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
+            var g = wgs84ToGcj02(lng, lat);
+            return { lng: lng * 2 - g.lng, lat: lat * 2 - g.lat };
+        }
+        function gcj02ToBd09(lng, lat) {
+            var z = Math.sqrt(lng * lng + lat * lat) + 0.00002 * Math.sin(lat * X_PI);
+            var theta = Math.atan2(lat, lng) + 0.000003 * Math.cos(lng * X_PI);
+            return { lng: z * Math.cos(theta) + 0.0065, lat: z * Math.sin(theta) + 0.006 };
+        }
+        function bd09ToGcj02(lng, lat) {
+            var x = lng - 0.0065, y = lat - 0.006;
+            var z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin(y * X_PI);
+            var theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI);
+            return { lng: z * Math.cos(theta), lat: z * Math.sin(theta) };
+        }
+        function wgs84ToBd09(lng, lat) {
+            var g = wgs84ToGcj02(lng, lat);
+            return gcj02ToBd09(g.lng, g.lat);
+        }
+        function bd09ToWgs84(lng, lat) {
+            var g = bd09ToGcj02(lng, lat);
+            return gcj02ToWgs84(g.lng, g.lat);
+        }
+        function haversine(a, b) {
+            var rad = PI / 180;
+            var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+            var s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+            return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(s)));
+        }
+
+        var points = [];
+        var current = null;
+        var desiredCenter = { lng: CENTER_BD09.lng, lat: CENTER_BD09.lat, zoom: 16 };
+        var leafletPromise = null;
+        var baiduPromise = null;
+        var suppressMapClick = false;
+
+        function showToast(message) {
+            var toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            setTimeout(function() { toast.classList.remove('show'); }, 2200);
+        }
+        function setStatus(text) {
+            document.getElementById('mapStatus').textContent = text;
+        }
+        function freshContainer() {
+            var old = document.getElementById('map-container');
+            var el = document.createElement('div');
+            el.id = 'map-container';
+            old.parentNode.replaceChild(el, old);
+            return el;
+        }
+        function loadLeaflet() {
+            if (window.L) return Promise.resolve();
+            if (leafletPromise) return leafletPromise;
+            leafletPromise = new Promise(function(resolve, reject) {
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                document.head.appendChild(css);
+                var script = document.createElement('script');
+                script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                script.onload = function() { window.L ? resolve() : reject(new Error('Leaflet')); };
+                script.onerror = function() { reject(new Error('Leaflet')); };
+                document.head.appendChild(script);
+            }).catch(function(err) { leafletPromise = null; throw err; });
+            return leafletPromise;
+        }
+        function loadBaidu() {
+            if (window.BMap && window.BMap.Map) return Promise.resolve();
+            if (baiduPromise) return baiduPromise;
+            baiduPromise = new Promise(function(resolve, reject) {
+                window.__onBaiduReady = function() { resolve(); };
+                var script = document.createElement('script');
+                script.src = 'https://api.map.baidu.com/api?v=3.0&ak=' + BAIDU_AK + '&callback=__onBaiduReady';
+                script.referrerPolicy = 'no-referrer';
+                script.onerror = function() { reject(new Error('Baidu')); };
+                document.head.appendChild(script);
+            }).catch(function(err) { baiduPromise = null; throw err; });
+            return baiduPromise;
+        }
+        function captureCenter() {
+            if (!current) return;
+            try {
+                var c = current.map.getCenter();
+                if (current.kind === 'baidu') {
+                    desiredCenter = { lng: c.lng, lat: c.lat, zoom: current.map.getZoom() };
+                } else {
+                    var b = wgs84ToBd09(c.lng, c.lat);
+                    desiredCenter = { lng: b.lng, lat: b.lat, zoom: current.map.getZoom() };
+                }
+            } catch (_) {}
+        }
+        function createMarkerSVG(index, total) {
+            var color = '#01689B';
+            if (index === 0) color = '#10B981';
+            else if (index === total - 1 && total > 1) color = '#E87525';
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30">' +
+                '<circle cx="15" cy="15" r="13" fill="' + color + '" stroke="white" stroke-width="2.5"/>' +
+                '<text x="15" y="19.5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">' + (index + 1) + '</text>' +
+                '</svg>';
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        }
+        function updateStats() {
+            var count = points.length;
+            document.getElementById('pointCount').textContent = count;
+            var dist = 0;
+            for (var i = 1; i < count; i++) dist += haversine(points[i - 1], points[i]);
+            document.getElementById('routeDist').textContent = (dist / 1000).toFixed(2) + ' km';
+            document.getElementById('closeDist').textContent = count >= 2 ? haversine(points[0], points[count - 1]).toFixed(0) + ' m' : '--';
+            document.getElementById('saveBtn').disabled = (count < 2);
+            document.getElementById('clearBtn').disabled = (count === 0);
+        }
+        function removePoint(index) {
+            if (points.length <= 2) {
+                showToast('至少保留2个点位');
+                return;
+            }
+            points.splice(index, 1);
+            refreshOverlays();
+            updateStats();
+        }
+        function refreshOverlays() {
+            if (!current) return;
+            if (current.kind === 'osm') {
+                current.layer.clearLayers();
+                var latlngs = points.map(function(p) {
+                    var w = bd09ToWgs84(p.lng, p.lat);
+                    return [w.lat, w.lng];
+                });
+                if (latlngs.length >= 2) {
+                    L.polyline(latlngs, { color: '#168c6c', weight: 4 }).addTo(current.layer);
+                }
+                latlngs.forEach(function(ll, idx) {
+                    var icon = L.icon({ iconUrl: createMarkerSVG(idx, latlngs.length), iconSize: [30, 30], iconAnchor: [15, 15] });
+                    var m = L.marker(ll, { icon: icon }).addTo(current.layer);
+                    m.on('click', function(e) {
+                        L.DomEvent.stopPropagation(e);
+                        removePoint(idx);
+                    });
+                });
+            } else {
+                current.map.clearOverlays();
+                if (points.length >= 2) {
+                    var bPts = points.map(function(p) { return new BMap.Point(p.lng, p.lat); });
+                    current.map.addOverlay(new BMap.Polyline(bPts, { strokeColor: '#168c6c', strokeWeight: 4, strokeOpacity: 0.9 }));
+                }
+                points.forEach(function(p, idx) {
+                    var icon = new BMap.Icon(createMarkerSVG(idx, points.length), new BMap.Size(30, 30), { anchor: new BMap.Size(15, 15) });
+                    var m = new BMap.Marker(new BMap.Point(p.lng, p.lat), { icon: icon });
+                    m.addEventListener('click', function(e) {
+                        suppressMapClick = true;
+                        removePoint(idx);
+                        setTimeout(function() { suppressMapClick = false; }, 0);
+                        if (e && e.stopPropagation) e.stopPropagation();
+                    });
+                    current.map.addOverlay(m);
+                });
+            }
+        }
+        function addPoint(lng, lat) {
+            points.push({ lng: lng, lat: lat });
+            refreshOverlays();
+            updateStats();
+        }
+        function renderOsm() {
+            setStatus('正在加载 OpenStreetMap 底图…');
+            loadLeaflet().then(function() {
+                if (current && current.kind === 'osm') current.map.remove();
+                var map = L.map(freshContainer(), { zoomControl: false });
+                var center = bd09ToWgs84(desiredCenter.lng, desiredCenter.lat);
+                map.setView([center.lat, center.lng], desiredCenter.zoom);
+                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '© OpenStreetMap'
+                }).addTo(map);
+                var layer = L.layerGroup().addTo(map);
+                current = { kind: 'osm', map: map, layer: layer };
+                map.on('click', function(e) {
+                    var b = wgs84ToBd09(e.latlng.lng, e.latlng.lat);
+                    addPoint(b.lng, b.lat);
+                });
+                refreshOverlays();
+                setStatus('OpenStreetMap 已加载 · 点击地图添加点位');
+            }, function() {
+                setStatus('OpenStreetMap 加载失败，可切换百度备选');
+            });
+        }
+        function renderBaidu() {
+            setStatus('正在加载百度地图（备选）…');
+            loadBaidu().then(function() {
+                if (current && current.kind === 'osm') current.map.remove();
+                var map = new BMap.Map(freshContainer());
+                map.centerAndZoom(new BMap.Point(desiredCenter.lng, desiredCenter.lat), desiredCenter.zoom);
+                map.enableInertialDragging(true);
+                current = { kind: 'baidu', map: map };
+                map.addEventListener('click', function(e) {
+                    if (suppressMapClick) return;
+                    addPoint(e.point.lng, e.point.lat);
+                });
+                refreshOverlays();
+                setStatus('百度地图已加载 · 点击地图添加点位');
+            }, function() {
+                setStatus('百度地图加载失败，可切回 OpenStreetMap');
+            });
+        }
+        function render(kind) {
+            captureCenter();
+            if (kind === 'baidu') renderBaidu(); else renderOsm();
+        }
+        document.getElementById('provider').addEventListener('change', function() { render(this.value); });
+
+        function clearAllPoints() {
+            points = [];
+            refreshOverlays();
+            updateStats();
+        }
+        function zoomIn() { if (current) current.map.zoomIn(); }
+        function zoomOut() { if (current) current.map.zoomOut(); }
+        function centerLocation() {
+            if (!current) return;
+            var target = points.length > 0 ? points[points.length - 1] : CENTER_BD09;
+            if (current.kind === 'baidu') {
+                current.map.panTo(new BMap.Point(target.lng, target.lat));
+            } else {
+                var w = bd09ToWgs84(target.lng, target.lat);
+                current.map.panTo([w.lat, w.lng]);
+            }
+        }
+        function saveRoute() {
+            var routeName = document.getElementById('routeName').value.trim();
+            if (!routeName) {
+                showToast('请填写路线名称');
+                document.getElementById('routeName').focus();
+                return;
+            }
+            if (points.length < 2) {
+                showToast('请至少采集2个坐标点');
+                return;
+            }
+            var payload = JSON.stringify(points);
+            if (window.AndroidInterface && window.AndroidInterface.onSaveRoute) {
+                window.AndroidInterface.onSaveRoute(routeName, payload);
+            } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.onSaveRoute) {
+                window.webkit.messageHandlers.onSaveRoute.postMessage({ name: routeName, points: payload });
+            } else {
+                showToast('保存接口未就绪，请稍后重试');
+            }
+        }
+        window.setPointsFromData = function(pointsJson) {
+            try {
+                var data = JSON.parse(pointsJson);
+                points = data.map(function(p) { return { lng: p.lng, lat: p.lat }; });
+                refreshOverlays();
+                updateStats();
+            } catch (_) {}
+        };
+        updateStats();
+        render('osm');
+    </script>
+</body>
+</html>

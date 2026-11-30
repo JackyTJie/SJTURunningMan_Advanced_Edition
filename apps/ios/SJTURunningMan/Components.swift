@@ -7,6 +7,12 @@
 //
 
 import SwiftUI
+import WebKit
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - 卡片
 
@@ -547,7 +553,7 @@ struct MenuDropdown: View {
 
 // MARK: - 路线预览画布
 
-/// 按路线坐标绘制等比轮廓，跳段用红色高亮，对齐安卓版 RoutePreviewCanvas。
+/// 使用内嵌 Leaflet + OpenStreetMap 预览路线（GCJ02 采样在页面内转 WGS84），离线时自动回退轮廓绘制。
 struct RoutePreviewCanvas: View {
     let samples: [TrackSample]
     var jumpCount: Int = 0
@@ -559,87 +565,115 @@ struct RoutePreviewCanvas: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(AppTheme.onSurfaceVariant)
             } else {
-                Canvas { context, size in
-                    draw(in: &context, size: size)
-                }
+                RoutePreviewWebView(samples: samples)
             }
         }
-    }
-
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
-        let lons = samples.map(\.longitude)
-        let lats = samples.map(\.latitude)
-        guard let minLon = lons.min(), let maxLon = lons.max(),
-              let minLat = lats.min(), let maxLat = lats.max() else { return }
-
-        let spanLon = max(maxLon - minLon, 1e-6)
-        let spanLat = max(maxLat - minLat, 1e-6)
-        // 纬度方向按 cos(lat) 压缩，保证形状比例正确
-        let latScale = cos((minLat + maxLat) / 2 * .pi / 180)
-
-        let inset: Double = 12
-        let availableW = Double(size.width) - inset * 2
-        let availableH = Double(size.height) - inset * 2
-        let scale = min(availableW / spanLon, availableH / (spanLat * latScale))
-
-        let drawnW = spanLon * scale
-        let drawnH = spanLat * latScale * scale
-        let offsetX = (Double(size.width) - drawnW) / 2
-        let offsetY = (Double(size.height) - drawnH) / 2
-
-        func point(_ sample: TrackSample) -> CGPoint {
-            CGPoint(
-                x: offsetX + (sample.longitude - minLon) * scale,
-                y: offsetY + (maxLat - sample.latitude) * scale * latScale
-            )
-        }
-
-        var path = Path()
-        path.move(to: point(samples[0]))
-        for sample in samples.dropFirst() {
-            path.addLine(to: point(sample))
-        }
-        context.stroke(
-            path,
-            with: .color(AppTheme.primary.opacity(0.85)),
-            style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 3])
-        )
-
-        if jumpCount > 0 {
-            for i in 0..<(samples.count - 1) {
-                let a = samples[i]
-                let b = samples[i + 1]
-                let distance = GpsUtil.haversineDistance(
-                    lat1: a.latitude, lon1: a.longitude,
-                    lat2: b.latitude, lon2: b.longitude
-                )
-                if distance > DataGenerator.jumpThresholdM {
-                    var segment = Path()
-                    segment.move(to: point(a))
-                    segment.addLine(to: point(b))
-                    context.stroke(
-                        segment,
-                        with: .color(AppTheme.error.opacity(0.9)),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
-                }
-            }
-        }
-
-        let start = point(samples[0])
-        let end = point(samples[samples.count - 1])
-        let ring = { (center: CGPoint) in
-            Path(ellipseIn: CGRect(x: center.x - 9, y: center.y - 9, width: 18, height: 18))
-        }
-        let dot = { (center: CGPoint) in
-            Path(ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12))
-        }
-        context.stroke(ring(start), with: .color(AppTheme.outlineVariant.opacity(0.6)), lineWidth: 1)
-        context.stroke(ring(end), with: .color(AppTheme.outlineVariant.opacity(0.6)), lineWidth: 1)
-        context.fill(dot(start), with: .color(AppTheme.success))
-        context.fill(dot(end), with: .color(AppTheme.tertiary))
     }
 }
+
+private func encodeRoutePreviewSamplesJSON(_ samples: [TrackSample]) -> String {
+    let pairs: [[String: Double]] = samples.compactMap { sample in
+        guard sample.longitude.isFinite, sample.latitude.isFinite else { return nil }
+        return ["lon": sample.longitude, "lat": sample.latitude]
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: pairs),
+          let json = String(data: data, encoding: .utf8) else {
+        return "[]"
+    }
+    return json
+}
+
+private final class RoutePreviewWebCoordinator: NSObject, WKNavigationDelegate {
+    var isLoaded = false
+    var pendingJSON = "[]"
+    var lastSentJSON: String?
+    var lastSamples: [TrackSample]?
+
+    func pushIfNeeded(to webView: WKWebView, samples: [TrackSample]) {
+        guard lastSamples != samples else { return }
+        lastSamples = samples
+        let json = encodeRoutePreviewSamplesJSON(samples)
+        pendingJSON = json
+        guard isLoaded, lastSentJSON != json else { return }
+        lastSentJSON = json
+        webView.evaluateJavaScript("window.setRouteData(\(json))", completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        isLoaded = true
+        lastSentJSON = pendingJSON
+        webView.evaluateJavaScript("window.setRouteData(\(pendingJSON))", completionHandler: nil)
+    }
+}
+
+private func loadRoutePreviewHTML(into webView: WKWebView) {
+    guard let url = Bundle.main.url(forResource: "route_preview", withExtension: "html"),
+          let html = try? String(contentsOf: url, encoding: .utf8) else {
+        return
+    }
+    webView.loadHTMLString(html, baseURL: URL(string: "https://sjtu-runner.local/"))
+}
+
+#if canImport(UIKit)
+private struct RoutePreviewWebView: UIViewRepresentable {
+    let samples: [TrackSample]
+
+    func makeCoordinator() -> RoutePreviewWebCoordinator {
+        RoutePreviewWebCoordinator()
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.isScrollEnabled = false
+        webView.scrollView.bounces = false
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.lastSamples = samples
+        context.coordinator.pendingJSON = encodeRoutePreviewSamplesJSON(samples)
+        loadRoutePreviewHTML(into: webView)
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.pushIfNeeded(to: webView, samples: samples)
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: RoutePreviewWebCoordinator) {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+    }
+}
+#else
+private struct RoutePreviewWebView: NSViewRepresentable {
+    let samples: [TrackSample]
+
+    func makeCoordinator() -> RoutePreviewWebCoordinator {
+        RoutePreviewWebCoordinator()
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.lastSamples = samples
+        context.coordinator.pendingJSON = encodeRoutePreviewSamplesJSON(samples)
+        loadRoutePreviewHTML(into: webView)
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.pushIfNeeded(to: webView, samples: samples)
+    }
+
+    static func dismantleNSView(_ webView: WKWebView, coordinator: RoutePreviewWebCoordinator) {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+    }
+}
+#endif
 
 // MARK: - 底部免责声明
 
