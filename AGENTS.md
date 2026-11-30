@@ -79,7 +79,7 @@ cd apps/harmonyos && hvigorw assembleHap
 
 ## 测试现状
 
-Rust 电脑版有单元测试、本地 HTTP mock、后端 `--smoke-test` 与真实 WebView `--ui-smoke-test` 验收；`desktop/e2e/` 另有基于 mock IPC 的 Playwright 交互与截图检查。CI 包含三组检查：`pr-policy.yml`（分支流向、Conventional Commits 标题、单文件 ≤ 5 MB 与禁提文件检查）、`desktop-check.yml`（前端构建、打包布局单测、fmt、clippy、cargo test 与 Chromium mock IPC 交互检查）和 `ci-android.yml`（安卓单元测试与 androidTest 编译）。提向 `dev` 的 PR 按路径过滤运行；`push` 到 `dev` / `main` 以及 `dev -> main` 的集成 PR 强制跑全量检测。安装包构建只在 `release.yml`（tag 或手动发布）执行。iOS / 鸿蒙仍按 [docs/testing.md](docs/testing.md) 手动验收，真实认证与上传需有效账号验收。
+Rust 电脑版有单元测试、本地 HTTP mock、后端 `--smoke-test` 与真实 WebView `--ui-smoke-test` 验收；`desktop/e2e/` 另有基于 mock IPC 的 Playwright 交互与截图检查。CI 包含三组检查：`pr-policy.yml`（分支流向、Conventional Commits 标题、单文件 ≤ 5 MB 与禁提文件检查）、`desktop-check.yml`（按前端、Rust 与打包脚本三路独立触发）和 `ci-android.yml`（安卓单元测试与 androidTest 编译）。`dev` 上的 PR 与 `push` 按改动路径精准触发（未改动对应平台时自动跳过）；`dev -> main` 的集成 PR 强制跑全量检测。安装包构建只在 `release.yml`（tag 或手动发布）执行。iOS / 鸿蒙仍按 [docs/testing.md](docs/testing.md) 手动验收，真实认证与上传需有效账号验收。
 
 ## 修改约定
 

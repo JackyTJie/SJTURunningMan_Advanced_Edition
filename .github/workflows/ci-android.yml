@@ -3,7 +3,7 @@ name: Android Checks
 on:
   workflow_dispatch:
   push:
-    branches: [main, dev]
+    branches: [dev]
   pull_request:
     branches: [main, dev]
 
@@ -22,9 +22,11 @@ jobs:
       run: ${{ steps.decide.outputs.run }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
       - uses: dorny/paths-filter@v3
         id: filter
-        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'pull_request' && github.base_ref == 'main')
         with:
           filters: |
             android:
@@ -36,7 +38,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           MATCHED: ${{ steps.filter.outputs.android }}
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$BASE_REF" = "main" ] || [ "$MATCHED" = "true" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || { [ "$EVENT_NAME" = "pull_request" ] && [ "$BASE_REF" = "main" ]; } || [ "$MATCHED" = "true" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -57,13 +59,16 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install Android SDK components
+      - name: Ensure Android SDK components
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          if [ ! -d "$ANDROID_HOME/platforms/android-34" ] || [ ! -d "$ANDROID_HOME/build-tools/34.0.0" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+              "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          fi
       - name: Run unit tests and compile androidTest
         run: |
-          ./gradlew --no-daemon testDebugUnitTest assembleDebugAndroidTest \
+          ./gradlew --no-daemon --build-cache --parallel \
+            testDebugUnitTest assembleDebugAndroidTest \
             -Dorg.gradle.java.home="$JAVA_HOME"
       - name: Upload test report
         if: always()

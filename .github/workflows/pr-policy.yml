@@ -14,8 +14,8 @@ permissions:
   pull-requests: read
 
 jobs:
-  branch-flow:
-    name: Branch flow
+  pr-policy-gate:
+    name: PR Policy Gate
     runs-on: ubuntu-latest
     steps:
       - name: Validate target branch
@@ -44,10 +44,6 @@ jobs:
               ;;
           esac
 
-  pr-title:
-    name: Semantic PR title
-    runs-on: ubuntu-latest
-    steps:
       - uses: amannn/action-semantic-pull-request@v5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -65,23 +61,20 @@ jobs:
             chore
             revert
 
-  hygiene:
-    name: Repository hygiene
-    runs-on: ubuntu-latest
-    steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Check forbidden files and file size limit
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           failed=0
           max_bytes=5242880
 
-          while IFS= read -r -d '' file; do
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
             [ -f "$file" ] || continue
 
             case "$file" in
@@ -96,23 +89,6 @@ jobs:
               echo "::error file=$file::File size ($size bytes) exceeds 5 MB limit."
               failed=1
             fi
-          done < <(git diff --name-only --diff-filter=ACMR -z "$BASE_SHA" "$HEAD_SHA")
+          done < <(gh pr view "$PR_NUMBER" --json files --jq '.files[].path')
 
           exit "$failed"
-
-  pr-policy-gate:
-    name: PR Policy Gate
-    needs: [branch-flow, pr-title, hygiene]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Verify policy jobs
-        env:
-          BRANCH_FLOW: ${{ needs.branch-flow.result }}
-          PR_TITLE: ${{ needs.pr-title.result }}
-          HYGIENE: ${{ needs.hygiene.result }}
-        run: |
-          if [ "$BRANCH_FLOW" != "success" ] || [ "$PR_TITLE" != "success" ] || [ "$HYGIENE" != "success" ]; then
-            echo "::error::PR Policy failed (branch-flow=$BRANCH_FLOW, pr-title=$PR_TITLE, hygiene=$HYGIENE)."
-            exit 1
-          fi

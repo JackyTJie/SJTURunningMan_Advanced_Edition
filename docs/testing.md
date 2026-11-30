@@ -8,7 +8,7 @@
 | 电脑版 | ✅ 有 | Rust 单元测试、本地 HTTP mock、后端 / 真实 WebView smoke test、Playwright 交互与截图检查 |
 | iOS | ❌ 无 | 无测试 target |
 | 鸿蒙 | ❌ 无 | 目前只能手动验收（见下） |
-| CI | ✅ 桌面 + 安卓 + PR 门禁 | `pr-policy.yml`、`desktop-check.yml` 与 `ci-android.yml` 覆盖 `dev` 与 `main`；提向 `dev` 的 PR 按路径过滤，`dev` 集成推送与 `dev -> main` PR 跑全量检测；安装包构建只在 `release.yml` 执行 |
+| CI | ✅ 桌面 + 安卓 + PR 门禁 | `pr-policy.yml`、`desktop-check.yml` 与 `ci-android.yml` 覆盖 `dev` 与 `main`；`dev` 上的 PR 与 `push` 按路径精准触发（桌面端拆分为前端 / Rust / 脚本三路，未改动平台自动跳过），`dev -> main` PR 跑全量检测；安装包构建只在 `release.yml` 执行 |
 
 **补充测试是欢迎的** —— 新增测试的约定见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 

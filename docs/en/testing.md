@@ -8,7 +8,7 @@
 | Desktop | ✅ Yes | Rust unit tests, local HTTP mocks, backend/real-WebView smoke tests, Playwright interaction and screenshot checks |
 | iOS | ❌ None | No test target |
 | HarmonyOS | ❌ None | Manual acceptance only (see below) |
-| CI | ✅ Desktop + Android + PR Policy | `pr-policy.yml`, `desktop-check.yml`, and `ci-android.yml` cover `dev` and `main`; PRs to `dev` are path-filtered while `dev` pushes and `dev -> main` PRs run full checks; installers build only in `release.yml` |
+| CI | ✅ Desktop + Android + PR Policy | `pr-policy.yml`, `desktop-check.yml`, and `ci-android.yml` cover `dev` and `main`; PRs and pushes on `dev` are path-filtered (desktop splits into frontend / Rust / scripts; untouched platforms skip), while `dev -> main` PRs run full checks; installers build only in `release.yml` |
 
 **Additional tests are welcome** — see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 

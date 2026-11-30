@@ -80,7 +80,7 @@ python3 scripts/package_desktop.py linux --binary target/release/sjturunningman 
 ### CI checks and release builds
 
 - `PR Policy` (`.github/workflows/pr-policy.yml`) runs on all PRs targeting `dev` or `main` to enforce branch flow (regular PRs target `dev`; `main` accepts only `dev`, `hotfix/*`, or `release/*`), Conventional Commits PR titles, the 5 MB per-file limit, and forbidden-file checks, reporting `PR Policy Gate`.
-- `Desktop Checks` (`.github/workflows/desktop-check.yml`) and `Android Checks` (`.github/workflows/ci-android.yml`) run on `push` / `pull_request` to `main` and `dev` plus manual dispatch: PRs to `dev` are path-filtered, while pushes to `dev`/`main` and `dev -> main` integration PRs run full checks, reporting `Desktop Gate` and `Android Gate`.
+- `Desktop Checks` (`.github/workflows/desktop-check.yml`) and `Android Checks` (`.github/workflows/ci-android.yml`) run on `push` / `pull_request` to `dev`, `pull_request` to `main`, and manual dispatch: PRs and pushes on `dev` are path-filtered (desktop splits into frontend, Rust, and packaging scripts; untouched platforms are skipped), while `dev -> main` integration PRs run full checks, reporting `Desktop Gate` and `Android Gate`.
 
 The Windows exe, macOS universal2 DMG, and Linux amd64/arm64 debs are built, verified, and uploaded by [`.github/workflows/release.yml`](../../.github/workflows/release.yml) on a tag push or manual release. macOS uses ad-hoc signing, without Developer ID or notarization. The real-WebView `--ui-smoke-test` needs a graphical session and is run locally rather than in the release pipeline.
 
