@@ -1,6 +1,6 @@
 # HarmonyOS NEXT 端使用指南
 
-版本 **`4.5.0`**，Bundle Name `com.sjtu.runner`（`apps/harmonyos/AppScope/app.json5`）。工程路径 `apps/harmonyos/`。
+版本 **`4.5.1`**，Bundle Name `com.sjtu.runner`（`apps/harmonyos/AppScope/app.json5`）。工程路径 `apps/harmonyos/`。
 
 > **未特别说明的内容与安卓端一致** —— 参数范围、上传流程、日志行为都对齐安卓版；差异仅在安装方式与登录入口。
 
@@ -15,7 +15,7 @@
 - [3. 参数配置](#3-参数配置)
 - [4. 开始上传](#4-开始上传)
 - [5. 自定义路线](#5-自定义路线)
-- [6. 交我办 · 去跑步](#6-交我办--去跑步)
+- [6. 去跑步](#6-去跑步)
 - [7. 权限说明](#7-权限说明)
 - [7. 与其他端的差异](#7-与其他端的差异)
 - [8. 已知的 ArkTS 工具链陷阱](#8-已知的-arkts-工具链陷阱)
@@ -75,7 +75,7 @@
 
 具体的坐标格式、坐标系差异，见 [routes.md](./routes.md)。
 
-## 6. 交我办 · 去跑步
+## 6. 去跑步
 
 在主界面右上角标题栏点击跑步图标 **「去跑步」** 可进入独立实时户外跑页面（主页面保持简洁，关于页仍通过右上角 `i` 图标打开）：
 
@@ -105,7 +105,7 @@
 | 权限 | INTERNET / ACCESS_NETWORK_STATE / READ_PHONE_STATE | INTERNET / GET_NETWORK_INFO |
 | 参数范围 | 1–30 次 / 1–5 km | 同安卓 |
 | 界面组件 | Material 3 (Compose) | 原生 ArkUI（`Navigation` / `NavDestination` + 自绘卡片，见第 8 节） |
-| 路线资源 | `route_design.html`（百度地图） | 同一份资源，另存一份（桥接对象仍名为 `AndroidInterface`） |
+| 路线资源 | `route_design.html`（高德 / OSM） | 同一份资源，另存一份（桥接对象仍名为 `AndroidInterface`） |
 | 关于 / 更新 | 对话框 | 独立「关于」页 |
 | 路线预览配色 | Material 主题色 | 与地图同源的固定蓝橙配色（`RoutePreviewCanvas.ets`） |
 | 自动化测试 | JVM 单元测试 | 暂无 |

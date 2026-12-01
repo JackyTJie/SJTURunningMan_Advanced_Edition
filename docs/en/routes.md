@@ -41,7 +41,7 @@ The route is copied into the **`routes/` folder in the OS user data directory** 
 
 ## Built-in routes and the quarantine folder
 
-- Only `assets/Routes/default.txt` ships as a built-in route today.
+- Both `assets/Routes/default.txt` (Siyuan Lake) and `assets/Routes/south_stadium.txt` (South Stadium) ship as built-in routes today.
 - The remaining historical routes moved to `assets/Routes/NeedsReview/` (`BigLawn`, `BotanicalGarden`, `HanzeLake`, `NanTi`, `SiyuanLake`) pending manual verification of jump segments, length and endpoints.
 - Routes you import yourself are copied into the user data directory’s `routes/` folder.
 

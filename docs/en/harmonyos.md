@@ -1,6 +1,6 @@
 # HarmonyOS NEXT Guide
 
-Version **`4.5.0`**, bundle name `com.sjtu.runner` (`apps/harmonyos/AppScope/app.json5`). Project path: `apps/harmonyos/`.
+Version **`4.5.1`**, bundle name `com.sjtu.runner` (`apps/harmonyos/AppScope/app.json5`). Project path: `apps/harmonyos/`.
 
 > **Anything not stated here matches the Android build** — parameter ranges, upload flow and logging are aligned. Only the install procedure and login entry point differ.
 
@@ -105,7 +105,7 @@ Offline route generation still reads no location or phone state and interpolates
 | Permissions | INTERNET / ACCESS_NETWORK_STATE / READ_PHONE_STATE | INTERNET / GET_NETWORK_INFO |
 | Parameters | 1–30 runs / 1–5 km | Same as Android |
 | UI toolkit | Material 3 (Compose) | Plain ArkUI (`Navigation` / `NavDestination` plus self-drawn cards, see section 8) |
-| Route asset | `route_design.html` (Baidu Maps) | Same asset, stored separately (the bridge object is still named `AndroidInterface`) |
+| Route asset | `route_design.html` (AMap / OSM) | Same asset, stored separately (the bridge object is still named `AndroidInterface`) |
 | About / updates | Dialog | Dedicated "About" page |
 | Route preview colours | Material theme colours | Fixed blue/orange palette matching the map (`RoutePreviewCanvas.ets`) |
 | Automated tests | JVM unit tests | None yet |

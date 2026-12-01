@@ -41,7 +41,7 @@
 
 ## 内置路线与隔离区
 
-- 电脑版内置路线当前**仅保留 `assets/Routes/default.txt`**；
+- 内置路线当前包含 **`assets/Routes/default.txt`（思源湖）** 与 **`assets/Routes/south_stadium.txt`（南区体育场）**；
 - 其余历史内置路线已移到 `assets/Routes/NeedsReview/`（`BigLawn` / `BotanicalGarden` / `HanzeLake` / `NanTi` / `SiyuanLake`），待人工校验跳段、长度、起终点问题后再逐个恢复；
 - 用户自己导入的路线**不受影响**，复制到用户数据目录的 `routes/`。
 
@@ -51,7 +51,7 @@
 
 1. 在电脑版「选择路线」中选中该路线；
 2. 工作台与路线管理会按当前单次距离自动预览（无需登录），切换路线后立即更新，地图默认展开；若已收起，点「在地图中打开」；
-3. 在预览卡片内嵌的 OpenStreetMap 地图中检查：
+3. 在预览卡片内嵌的高德 / OpenStreetMap 地图中检查：
    - 红色高亮段是否出现 —— 单段 > 150 m 说明有跳段；
    - 起点（绿）与终点（红）是否接近；
    - 路线总长是否与你的目标距离匹配。

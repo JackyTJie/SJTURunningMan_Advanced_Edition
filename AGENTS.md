@@ -17,7 +17,7 @@ Cargo.toml             桌面 Cargo workspace（成员为 desktop/src-tauri）
 scripts/package_desktop.py  macOS app/dmg 与 Linux deb 打包
 assets/                图标、内置路线（assets/Routes/）
 build_windows.ps1      Tauri Windows Release 构建（先构建前端）并复制到 dist/
-route_planner.html     电脑版路线规划器（默认百度，可切 OSM）
+route_planner.html     电脑版内嵌路线规划器（默认高德 GCJ-02，自动降级 OSM）
 apps/android/          安卓（Kotlin + Compose）
 apps/ios/              iOS（Swift + SwiftUI）
 apps/harmonyos/        鸿蒙（ArkTS）
@@ -30,7 +30,7 @@ docs/                  用户文档（中文主 + en/ 镜像）
 1. **四个平台业务互不引用。** Rust 桌面代码不引用 `apps/`；`release.yml` 分别构建桌面与安卓。改一个平台不要顺手改另一个。
 2. **版本号**：电脑版看 `desktop/src-tauri/Cargo.toml` 的 `version`（`desktop/src-tauri/build.rs` 读取，release.yml 会断言与 tag 一致）。都与移动端版本号无关。位置见 [CONTRIBUTING.md](CONTRIBUTING.md#版本号)。
 3. **`assets/Routes/NeedsReview/` 是隔离区。** 里面的路线有跳段 / 长度 / 起终点问题，不要直接把它们加回内置列表。
-4. **路线坐标系**：路线文件存 BD09；桌面地图页默认百度、可切 OSM，百度点击直接是 BD09，OSM 瓦片是 WGS84、点击后转 BD09 保存，上传前由客户端转 GCJ02。见 [docs/routes.md](docs/routes.md)。
+4. **路线坐标系**：路线文件存 BD09；各端地图页均默认高德 GCJ-02 并在失败时自动降级 OSM（WGS84），规划器保存统一转回 BD09，上传前由客户端反算为 GCJ02。见 [docs/routes.md](docs/routes.md)。
 5. **内层路径随目录整体搬迁后仍成立**（Gradle、Xcode pbxproj、hvigor 都是相对引用）。移动 `apps/<平台>/` 只需同步 `.gitignore` 里的前缀规则。
 6. **旧 Python / Qt 版只读归档在 `archive/python-qtui-legacy`。** 最后一版 `qtui.py`、`main.spec` 与整套 `src/` 模块永久留在那条分支上（同一快照另有 tag `python-qtui-final`），只用于比对旧版行为：不要合并回 `main` 或 `dev`、不要 cherry-pick、也不要在那条分支上继续开发。归档说明见该分支的 `ARCHIVE.md`。
 
@@ -43,18 +43,18 @@ docs/                  用户文档（中文主 + en/ 镜像）
 
 ## 四套实现的对应关系
 
-同一份逻辑在每个平台各写一遍。Rust 桌面模块在 `desktop/src-tauri/src/`：`task.rs`（生成与任务）、`api.rs`（登录与网络）、`qr.rs`（扫码登录的 WebSocket 通道）、`route.rs`（路线、坐标换算与地图 HTML）、`maps.rs`（按需提供内嵌地图页面的本机 HTTP 服务）、`settings.rs`（参数）、`stats.rs`（学期统计）、`preview.rs`（验证码图片适配）、`update.rs`（更新），`commands.rs` 只做 Tauri 命令与状态编排。四个平台的对应关系：
+同一份逻辑在每个平台各写一遍。Rust 桌面模块在 `desktop/src-tauri/src/`：`motion.rs`（运动仿真 v2 算法）、`task.rs`（任务调度与上传）、`api.rs`（登录与网络）、`qr.rs`（扫码登录的 WebSocket 通道）、`route.rs`（路线、坐标换算、几何智能拟合与地图 HTML）、`maps.rs`（按需提供内嵌地图页面的本机 HTTP 服务）、`settings.rs`（参数）、`stats.rs`（学期统计）、`preview.rs`（验证码图片适配）、`update.rs`（更新），`commands.rs` 只做 Tauri 命令与状态编排。四个平台的对应关系：
 
 | 职责 | 电脑版 | 安卓 | iOS | 鸿蒙 |
 | --- | --- | --- | --- | --- |
-| 轨迹生成 | `desktop/src-tauri/src/task.rs` | `data/DataGenerator.kt` | `DataGenerator.swift` | `service/DataGenerator.ets` |
+| 轨迹生成 | `desktop/src-tauri/src/motion.rs` + `task.rs` | `data/DataGenerator.kt` | `DataGenerator.swift` | `service/DataGenerator.ets` |
 | 网络层 | `desktop/src-tauri/src/api.rs` | `network/ApiService.kt` | `ApiService.swift` | `service/ApiService.ets` |
 | 路线管理 | `desktop/src-tauri/src/route.rs` + `route_planner.html` | `route/RouteManager.kt` | `RouteManager.swift` | `service/RouteManager.ets` |
 | 常量配置 | `desktop/src-tauri/src/settings.rs` + `stats.rs` | `config/AppConfig.kt` | `AppConfig.swift` | `config/AppConfig.ets` + `service/SemesterStats.ets` |
 | 登录 | `desktop/src-tauri/src/api.rs` + `qr.rs` | `login/LoginActivity.kt` | `LoginView.swift` | `pages/Login.ets` |
 | 坐标工具 | `desktop/src-tauri/src/route.rs` | `utils/GpsUtil.kt` | `GpsUtil.swift` | `service/GpsUtil.ets` |
 
-安卓与 iOS 的参数常量基本一致：`maxRunTimes = 30`、`minDistanceKm = 1.0`、`maxDistanceKm = 5.0`、`intervalSeconds = 3`。
+四端参数常量保持一致：`maxRunTimes = 30`、`minDistanceKm = 1.2`、`maxDistanceKm = 5.0`、动态配速 `3'00"–9'00"/km`（默认 `4'30"–6'00"/km`）。
 
 ## 构建与测试命令
 

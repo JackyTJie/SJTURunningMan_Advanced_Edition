@@ -1,6 +1,6 @@
 # iOS 版使用指南
 
-版本 **`4.5.0`**（`MARKETING_VERSION`，与 `apps/ios/SJTURunningMan/AppConfig.swift` 的 `versionName` 一致），Bundle ID `SJTU.SJTURunningMan`。工程路径 `apps/ios/`。
+版本 **`4.5.1`**（`MARKETING_VERSION`，与 `apps/ios/SJTURunningMan/AppConfig.swift` 的 `versionName` 一致），Bundle ID `SJTU.SJTURunningMan`。工程路径 `apps/ios/`。
 
 iOS 版**没有预编译安装包**，需要用 Xcode 自行编译并签名后安装到 iPhone。
 
@@ -113,7 +113,7 @@ apps/ios/
 │   ├── Dialogs.swift                承诺书、路线冲突等弹窗
 │   ├── DataGenerator.swift          GPS 轨迹生成
 │   ├── LiveRunRecorder.swift        去跑步实时轨迹采集与结算构造
-│   ├── GoRunView.swift              交我办风格「去跑步」与结算页
+│   ├── GoRunView.swift              「去跑步」实时跟跑与结算页
 │   ├── GpsUtil.swift                坐标工具
 │   ├── RouteManager.swift           路线管理
 │   ├── RouteDesignView.swift        路线设计页

@@ -1,6 +1,6 @@
 # Android Guide
 
-Version **`4.5.0`** (`versionName` in `apps/android/app/build.gradle.kts`, `versionCode = 40500`). Project path: `apps/android/`.
+Version **`4.5.1`** (`versionName` in `apps/android/app/build.gradle.kts`, `versionCode = 40501`). Project path: `apps/android/`.
 
 ![Android main screen](../images/android-main.webp)
 

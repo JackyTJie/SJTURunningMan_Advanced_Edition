@@ -201,7 +201,7 @@ After changing HarmonyOS code, build once with hvigor (see [build.md](./build.md
 
 **About and updates**
 
-- [ ] The About page shows version `v4.5.0`, the disclaimer and the project credits (including "鸿蒙版维护：Github@AetherWish")
+- [ ] The About page shows version `v4.5.1`, the disclaimer and the project credits (including "鸿蒙版维护：Github@AetherWish")
 - [ ] Entering the About page does not jam the content against the back bar: there is a safe area below the back icon and the "关于" title, and the first screen is not covered by the title bar
 - [ ] "检查更新" reports either "已是最新版本" or "发现新版本"; on a weak network it shows "检查更新失败：…"
 - [ ] The "仓库" and "水源" buttons open the browser
