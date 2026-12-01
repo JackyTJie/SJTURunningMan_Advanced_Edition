@@ -132,6 +132,14 @@ class RouteDesignActivity : ComponentActivity() {
                             }
 
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: android.webkit.WebResourceRequest?
+                                ): Boolean {
+                                    val url = request?.url?.toString() ?: return true
+                                    return !url.startsWith("file:///android_asset/")
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     view?.evaluateJavascript(themeScript, null)
                                 }
@@ -154,19 +162,23 @@ class RouteDesignActivity : ComponentActivity() {
         @JavascriptInterface
         fun onSaveRoute(routeName: String, pointsJson: String) {
             if (isSaving) return
+            val cleanName = routeName.trim()
+            if (cleanName.isEmpty() || cleanName.length > 64 || pointsJson.length > 2 * 1024 * 1024) {
+                return
+            }
             isSaving = true
 
             runOnUiThread {
                 lifecycleScope.launch {
                     try {
                         val points = parsePointsJson(pointsJson)
-                        if (points.isEmpty()) {
-                            Toast.makeText(this@RouteDesignActivity, "坐标点无效", Toast.LENGTH_SHORT).show()
+                        if (points.size < 2 || points.size > 30_000) {
+                            Toast.makeText(this@RouteDesignActivity, "坐标点数量无效（需 2–30000 个点）", Toast.LENGTH_SHORT).show()
                             isSaving = false
                             return@launch
                         }
 
-                        val route = routeManager.saveCustomRoute(routeName, points)
+                        val route = routeManager.saveCustomRoute(cleanName, points)
                         if (route != null) {
                             Toast.makeText(
                                 this@RouteDesignActivity,

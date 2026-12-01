@@ -32,6 +32,7 @@
 
         <activity
             android:name=".route.RouteDesignActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize" />
 
     </application>
