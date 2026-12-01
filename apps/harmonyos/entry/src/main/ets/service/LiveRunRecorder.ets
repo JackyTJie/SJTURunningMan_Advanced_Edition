@@ -125,10 +125,22 @@ export class RecordedRunSummary {
     segKeys.sort((a: number, b: number) => a - b);
 
     const tracks: Track[] = [];
+    let prevSegLast: RecordedPoint | undefined = undefined;
     for (let sIdx = 0; sIdx < segKeys.length; sIdx++) {
-      const segPoints = grouped.get(segKeys[sIdx]);
-      if (segPoints === undefined || segPoints.length === 0) {
+      const rawSegPoints = grouped.get(segKeys[sIdx]);
+      if (rawSegPoints === undefined || rawSegPoints.length === 0) {
         continue;
+      }
+      let segPoints: RecordedPoint[] = rawSegPoints;
+      if (prevSegLast !== undefined) {
+        const dt = rawSegPoints[0].timeMs - prevSegLast.timeMs;
+        const gap = GpsUtil.haversineDistance(
+          prevSegLast.latGcj, prevSegLast.lonGcj,
+          rawSegPoints[0].latGcj, rawSegPoints[0].lonGcj
+        );
+        if (dt >= 0 && dt <= 15000 && gap < 150.0) {
+          segPoints = [prevSegLast].concat(rawSegPoints);
+        }
       }
       let segDist = 0.0;
       for (let i = 1; i < segPoints.length; i++) {
@@ -167,6 +179,27 @@ export class RecordedRunSummary {
         tstate: state
       };
       tracks.push(track);
+      prevSegLast = rawSegPoints[rawSegPoints.length - 1];
+    }
+
+    if (this.points.length > 0) {
+      const lastPt = this.points[this.points.length - 1];
+      const stopPoint: TrackPoint = {
+        latLng: { latitude: lastPt.latGcj, longitude: lastPt.lonGcj },
+        location: `${RecordedRunSummary.fmtCoord(lastPt.lonGcj)},${RecordedRunSummary.fmtCoord(lastPt.latGcj)}`,
+        locatetime: lastPt.timeMs,
+        step: lastPt.step
+      };
+      const stopTrack: Track = {
+        counts: 1,
+        distance: 0.01,
+        duration: 0,
+        points: [stopPoint],
+        status: 'stop',
+        trid: uuidV4(),
+        tstate: 0
+      };
+      tracks.push(stopTrack);
     }
 
     const runId = rules.id === 6 ? 9 : rules.id;

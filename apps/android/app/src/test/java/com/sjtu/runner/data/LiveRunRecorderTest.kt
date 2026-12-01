@@ -62,6 +62,8 @@ class LiveRunRecorderTest {
         @Suppress("UNCHECKED_CAST")
         val tracks = item["tracks"] as List<Map<String, Any>>
         assertTrue("Pause/resume should create segmented tracks", tracks.size >= 2)
+        assertEquals("stop", tracks.last()["status"])
+        assertEquals(1, tracks.last()["counts"])
     }
 
     @Test

@@ -59,8 +59,23 @@ data class RecordedRunSummary(
     fun buildUploadPayload(userId: String, rules: PointRules = PointRules(9, 180, 540)): List<Map<String, Any>> {
         val grouped = points.groupBy { it.segmentIndex }.toSortedMap()
         val tracks = mutableListOf<Map<String, Any>>()
-        for ((_, segPoints) in grouped) {
-            if (segPoints.isEmpty()) continue
+        var prevSegLast: RecordedPoint? = null
+        for ((_, rawSegPoints) in grouped) {
+            if (rawSegPoints.isEmpty()) continue
+            val segPoints = if (prevSegLast != null) {
+                val dt = rawSegPoints.first().timeMs - prevSegLast.timeMs
+                val gap = GpsUtil.haversineDistance(
+                    prevSegLast.latGcj, prevSegLast.lonGcj,
+                    rawSegPoints.first().latGcj, rawSegPoints.first().lonGcj
+                )
+                if (dt in 0..15_000L && gap < 150.0) {
+                    listOf(prevSegLast) + rawSegPoints
+                } else {
+                    rawSegPoints
+                }
+            } else {
+                rawSegPoints
+            }
             var segDist = 0.0
             for (i in 1 until segPoints.size) {
                 segDist += GpsUtil.haversineDistance(
@@ -95,6 +110,27 @@ data class RecordedRunSummary(
                     "status" to if (state == 0) "normal" else "invalid",
                     "trid" to UUID.randomUUID().toString(),
                     "tstate" to state
+                )
+            )
+            prevSegLast = rawSegPoints.last()
+        }
+        points.lastOrNull()?.let { lastPt ->
+            tracks.add(
+                mapOf(
+                    "counts" to 1,
+                    "distance" to 0.01,
+                    "duration" to 0,
+                    "points" to listOf(
+                        mapOf(
+                            "latLng" to mapOf("latitude" to lastPt.latGcj, "longitude" to lastPt.lonGcj),
+                            "location" to "${fmtCoord(lastPt.lonGcj)},${fmtCoord(lastPt.latGcj)}",
+                            "locatetime" to lastPt.timeMs,
+                            "step" to lastPt.step
+                        )
+                    ),
+                    "status" to "stop",
+                    "trid" to UUID.randomUUID().toString(),
+                    "tstate" to 0
                 )
             )
         }

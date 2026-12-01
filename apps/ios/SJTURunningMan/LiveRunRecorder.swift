@@ -66,8 +66,20 @@ struct RecordedRunSummary {
     func buildUploadPayload(userId: String, rules: PointRules = .default) -> [[String: Any]] {
         let grouped = Dictionary(grouping: points, by: { $0.segmentIndex })
         var tracks: [[String: Any]] = []
+        var prevSegLast: RecordedPoint? = nil
         for segIndex in grouped.keys.sorted() {
-            guard let segPoints = grouped[segIndex], !segPoints.isEmpty else { continue }
+            guard let rawSegPoints = grouped[segIndex], !rawSegPoints.isEmpty else { continue }
+            var segPoints = rawSegPoints
+            if let prev = prevSegLast {
+                let dt = rawSegPoints[0].timeMs - prev.timeMs
+                let gap = GpsUtil.haversineDistance(
+                    lat1: prev.latGcj, lon1: prev.lonGcj,
+                    lat2: rawSegPoints[0].latGcj, lon2: rawSegPoints[0].lonGcj
+                )
+                if dt >= 0 && dt <= 15_000 && gap < 150.0 {
+                    segPoints = [prev] + rawSegPoints
+                }
+            }
             var segDist = 0.0
             if segPoints.count >= 2 {
                 for i in 1..<segPoints.count {
@@ -103,6 +115,23 @@ struct RecordedRunSummary {
                 "status": state == 0 ? "normal" : "invalid",
                 "trid": UUID().uuidString,
                 "tstate": state
+            ])
+            prevSegLast = rawSegPoints.last
+        }
+        if let lastPt = points.last {
+            tracks.append([
+                "counts": 1,
+                "distance": 0.01,
+                "duration": 0,
+                "points": [[
+                    "latLng": ["latitude": lastPt.latGcj, "longitude": lastPt.lonGcj],
+                    "location": "\(fmtCoord(lastPt.lonGcj)),\(fmtCoord(lastPt.latGcj))",
+                    "locatetime": lastPt.timeMs,
+                    "step": lastPt.step
+                ]],
+                "status": "stop",
+                "trid": UUID().uuidString,
+                "tstate": 0
             ])
         }
         let runId = rules.id == 6 ? 9 : rules.id
