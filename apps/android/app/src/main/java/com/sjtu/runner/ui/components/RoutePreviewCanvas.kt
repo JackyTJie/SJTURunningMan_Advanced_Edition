@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -19,9 +20,9 @@ import com.sjtu.runner.data.TrackSample
 
 private class PreviewWebViewState(
     var pageLoaded: Boolean = false,
-    var pendingJson: String = "[]",
-    var lastSentJson: String? = null,
-    var lastSamples: List<TrackSample>? = null
+    var pendingScript: String = "window.setRouteData([])",
+    var lastSentScript: String? = null,
+    var lastRenderKey: Any? = null
 )
 
 private fun encodeSamplesJson(samples: List<TrackSample>): String {
@@ -39,16 +40,26 @@ private fun encodeSamplesJson(samples: List<TrackSample>): String {
     return sb.toString()
 }
 
+private fun encodePointJson(point: TrackSample?): String {
+    if (point == null || !point.longitude.isFinite() || !point.latitude.isFinite()) return "null"
+    return "{\"lon\":${point.longitude},\"lat\":${point.latitude}}"
+}
+
 /** 使用内嵌 Leaflet + OpenStreetMap 预览路线（GCJ02 采样在页面内转 WGS84），离线时自动回退轮廓绘制。 */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun RoutePreviewCanvas(
     samples: List<TrackSample>,
     modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") jumpCount: Int = 0
+    @Suppress("UNUSED_PARAMETER") jumpCount: Int = 0,
+    currentPoint: TrackSample? = null,
+    followCurrent: Boolean = false
 ) {
+    val darkTheme = isSystemInDarkTheme()
+    val themeScript = if (darkTheme) "window.setTheme('dark')" else "window.setTheme('light')"
+    val hasDisplayable = samples.size >= 2 || currentPoint != null
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        if (samples.size < 2) {
+        if (!hasDisplayable) {
             Text(
                 "暂无可预览路线",
                 style = MaterialTheme.typography.bodySmall,
@@ -56,8 +67,17 @@ fun RoutePreviewCanvas(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            val samplesJson = remember(samples) { encodeSamplesJson(samples) }
-            val state = remember { PreviewWebViewState(pendingJson = samplesJson) }
+            val renderKey = Triple(samples, currentPoint, Pair(followCurrent, darkTheme))
+            val script = remember(samples, currentPoint, followCurrent, darkTheme) {
+                val samplesJson = encodeSamplesJson(samples)
+                val dataCall = if (currentPoint != null) {
+                    "window.setLiveRunData($samplesJson, ${encodePointJson(currentPoint)}, $followCurrent)"
+                } else {
+                    "window.setRouteData($samplesJson)"
+                }
+                "$themeScript;$dataCall"
+            }
+            val state = remember { PreviewWebViewState(pendingScript = script) }
 
             AndroidView(
                 factory = { context ->
@@ -79,21 +99,21 @@ fun RoutePreviewCanvas(
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 state.pageLoaded = true
-                                val payload = state.pendingJson
-                                state.lastSentJson = payload
-                                view?.evaluateJavascript("window.setRouteData($payload)", null)
+                                val payload = state.pendingScript
+                                state.lastSentScript = payload
+                                view?.evaluateJavascript(payload, null)
                             }
                         }
                         loadUrl("file:///android_asset/route_preview.html")
                     }
                 },
                 update = { webView ->
-                    if (state.lastSamples !== samples) {
-                        state.lastSamples = samples
-                        state.pendingJson = samplesJson
-                        if (state.pageLoaded && state.lastSentJson != samplesJson) {
-                            state.lastSentJson = samplesJson
-                            webView.evaluateJavascript("window.setRouteData($samplesJson)", null)
+                    if (state.lastRenderKey != renderKey) {
+                        state.lastRenderKey = renderKey
+                        state.pendingScript = script
+                        if (state.pageLoaded && state.lastSentScript != script) {
+                            state.lastSentScript = script
+                            webView.evaluateJavascript(script, null)
                         }
                     }
                 },

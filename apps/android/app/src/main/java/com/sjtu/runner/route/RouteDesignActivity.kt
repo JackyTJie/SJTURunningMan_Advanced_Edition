@@ -10,6 +10,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -62,6 +63,8 @@ class RouteDesignActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun RouteDesignScreen(onBackPressed: () -> Unit) {
+        val darkTheme = isSystemInDarkTheme()
+        val themeScript = if (darkTheme) "window.setTheme('dark')" else "window.setTheme('light')"
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -128,11 +131,18 @@ class RouteDesignActivity : ComponentActivity() {
                                 }
                             }
 
-                            webViewClient = WebViewClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    view?.evaluateJavascript(themeScript, null)
+                                }
+                            }
 
                             addJavascriptInterface(AndroidBridge(), "AndroidInterface")
                             loadUrl("file:///android_asset/route_design.html")
                         }.also { webView = it }
+                    },
+                    update = { view ->
+                        view.evaluateJavascript(themeScript, null)
                     },
                     modifier = Modifier.fillMaxSize()
                 )

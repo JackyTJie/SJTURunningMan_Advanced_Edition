@@ -20,7 +20,7 @@
             --glass-shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
         }
         @media (prefers-color-scheme: dark) {
-            :root {
+            html:not([data-theme='light']) {
                 --primary: #7CC4FA;
                 --on-primary: #002740;
                 --error: #F87171;
@@ -33,8 +33,22 @@
                 --glass-border: rgba(255, 255, 255, 0.14);
                 --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
             }
-            .leaflet-tile-pane { filter: brightness(0.84) contrast(1.06) saturate(0.85); }
+            html:not([data-theme='light']) .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
         }
+        html[data-theme='dark'] {
+            --primary: #7CC4FA;
+            --on-primary: #002740;
+            --error: #F87171;
+            --bg: #14161A;
+            --surface: #1E2025;
+            --text-primary: #F1F5F9;
+            --text-secondary: #94A3B8;
+            --border: rgba(255, 255, 255, 0.12);
+            --glass-bg: rgba(26, 28, 34, 0.86);
+            --glass-border: rgba(255, 255, 255, 0.14);
+            --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        html[data-theme='dark'] .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
         * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         body, html, #map-container {
             width: 100%; height: 100%; overflow: hidden;
@@ -268,6 +282,9 @@
 
     <script>
         var PI = 3.1415926535897932384626;
+        window.setTheme = function(theme) {
+            document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+        };
         var X_PI = PI * 3000.0 / 180.0;
         var CENTER_BD09 = { lng: 121.442938, lat: 31.031599 };
 
@@ -336,6 +353,16 @@
         var map = null;
         var overlayLayer = null;
         var leafletPromise = null;
+        var tileMode = 'gcj02';
+        var activeTileLayer = null;
+        var osmFallbackTried = false;
+
+        function bd09ToMapCoord(lng, lat) {
+            return tileMode === 'gcj02' ? bd09ToGcj02(lng, lat) : bd09ToWgs84(lng, lat);
+        }
+        function mapCoordToBd09(lng, lat) {
+            return tileMode === 'gcj02' ? gcj02ToBd09(lng, lat) : wgs84ToBd09(lng, lat);
+        }
 
         function setCollapsed(collapsed) {
             var toolbar = document.getElementById('toolbar');
@@ -355,20 +382,57 @@
         function setStatus(text) {
             document.getElementById('mapStatus').textContent = text;
         }
+        function loadLeafletFromSource(cssUrl, jsUrl) {
+            return new Promise(function(resolve, reject) {
+                var done = false;
+                var timer = setTimeout(function() {
+                    if (!done) { done = true; reject(new Error('Leaflet timeout')); }
+                }, 4500);
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = cssUrl;
+                document.head.appendChild(css);
+                var script = document.createElement('script');
+                script.src = jsUrl;
+                script.onload = function() {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    window.L ? resolve() : reject(new Error('Leaflet'));
+                };
+                script.onerror = function() {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    reject(new Error('Leaflet'));
+                };
+                document.head.appendChild(script);
+            });
+        }
         function loadLeaflet() {
             if (window.L) return Promise.resolve();
             if (leafletPromise) return leafletPromise;
-            leafletPromise = new Promise(function(resolve, reject) {
-                var css = document.createElement('link');
-                css.rel = 'stylesheet';
-                css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-                document.head.appendChild(css);
-                var script = document.createElement('script');
-                script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-                script.onload = function() { window.L ? resolve() : reject(new Error('Leaflet')); };
-                script.onerror = function() { reject(new Error('Leaflet')); };
-                document.head.appendChild(script);
-            }).catch(function(err) { leafletPromise = null; throw err; });
+            var sources = [
+                [
+                    'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.css',
+                    'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.js'
+                ],
+                [
+                    'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+                    'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+                ],
+                [
+                    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+                    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+                ]
+            ];
+            var chain = Promise.reject(new Error('init'));
+            sources.forEach(function(pair) {
+                chain = chain.catch(function() {
+                    return window.L ? Promise.resolve() : loadLeafletFromSource(pair[0], pair[1]);
+                });
+            });
+            leafletPromise = chain.catch(function(err) { leafletPromise = null; throw err; });
             return leafletPromise;
         }
         function createMarkerSVG(index, total) {
@@ -407,11 +471,11 @@
             if (!map || !overlayLayer) return;
             overlayLayer.clearLayers();
             if (points.length >= 2) {
-                var ll = points.map(function(p) { var w = bd09ToWgs84(p.lng, p.lat); return [w.lat, w.lng]; });
+                var ll = points.map(function(p) { var w = bd09ToMapCoord(p.lng, p.lat); return [w.lat, w.lng]; });
                 L.polyline(ll, { color: '#01689B', weight: 4, opacity: 0.9 }).addTo(overlayLayer);
             }
             points.forEach(function(p, idx) {
-                var w = bd09ToWgs84(p.lng, p.lat);
+                var w = bd09ToMapCoord(p.lng, p.lat);
                 var icon = L.icon({ iconUrl: createMarkerSVG(idx, points.length), iconSize: [26, 26], iconAnchor: [13, 13] });
                 var m = L.marker([w.lat, w.lng], { icon: icon, draggable: true }).addTo(overlayLayer);
                 m.on('click', function(e) {
@@ -420,7 +484,7 @@
                 });
                 m.on('dragend', function(e) {
                     var pos = e.target.getLatLng();
-                    var b = wgs84ToBd09(pos.lng, pos.lat);
+                    var b = mapCoordToBd09(pos.lng, pos.lat);
                     points[idx] = { lng: b.lng, lat: b.lat };
                     refreshOverlays();
                     updateStats();
@@ -449,7 +513,7 @@
         function centerLocation() {
             if (!map) return;
             var target = points.length > 0 ? points[points.length - 1] : CENTER_BD09;
-            var w = bd09ToWgs84(target.lng, target.lat);
+            var w = bd09ToMapCoord(target.lng, target.lat);
             map.panTo([w.lat, w.lng]);
         }
         function saveRoute() {
@@ -482,28 +546,66 @@
                 updateStats();
             } catch (_) {}
         };
-        function initOsm() {
-            setStatus('正在加载 OpenStreetMap 底图…');
-            loadLeaflet().then(function() {
-                var center = bd09ToWgs84(CENTER_BD09.lng, CENTER_BD09.lat);
-                map = L.map('map-container', { zoomControl: false }).setView([center.lat, center.lng], 16);
-                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        function attachTileLayer(mode) {
+            if (activeTileLayer) {
+                map.removeLayer(activeTileLayer);
+                activeTileLayer = null;
+            }
+            tileMode = mode;
+            var tiles = mode === 'gcj02'
+                ? L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+                    subdomains: '1234',
+                    maxZoom: 18,
+                    attribution: '© 高德地图'
+                })
+                : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                     maxZoom: 19,
                     attribution: '© OpenStreetMap'
-                }).addTo(map);
+                });
+            var tileStates = new Map();
+            var timer = null;
+            function checkTiles() {
+                clearTimeout(timer);
+                timer = setTimeout(function() {
+                    var entries = Array.from(tileStates.values());
+                    if (entries.length && entries.every(function(v) { return v === 'failed'; })) {
+                        if (mode === 'gcj02' && !osmFallbackTried) {
+                            osmFallbackTried = true;
+                            setStatus('国内底图不可用，切换 OpenStreetMap…');
+                            attachTileLayer('wgs84');
+                            refreshOverlays();
+                            centerLocation();
+                        } else {
+                            setStatus('地图底图加载失败，请检查网络');
+                        }
+                    }
+                }, 700);
+            }
+            tiles.on('tileloadstart', function(e) { tileStates.set(e.tile, 'loading'); });
+            tiles.on('tileerror', function(e) { tileStates.set(e.tile, 'failed'); checkTiles(); });
+            tiles.on('tileload', function(e) { tileStates.set(e.tile, 'loaded'); });
+            tiles.addTo(map);
+            activeTileLayer = tiles;
+        }
+        function initMap() {
+            setStatus('正在加载国内地图底图…');
+            loadLeaflet().then(function() {
+                var center = bd09ToMapCoord(CENTER_BD09.lng, CENTER_BD09.lat);
+                map = L.map('map-container', { zoomControl: false }).setView([center.lat, center.lng], 16);
+                attachTileLayer('gcj02');
                 overlayLayer = L.layerGroup().addTo(map);
                 map.on('click', function(e) {
-                    var b = wgs84ToBd09(e.latlng.lng, e.latlng.lat);
+                    var b = mapCoordToBd09(e.latlng.lng, e.latlng.lat);
                     addPoint(b.lng, b.lat);
                 });
                 refreshOverlays();
-                setStatus('OpenStreetMap 已加载 · 点击地图选点，点标记可删除');
+                setStatus('高德底图已加载 · 点击地图选点，点标记可删除');
             }, function() {
-                setStatus('OpenStreetMap 加载失败，请检查网络');
+                setStatus('地图组件加载失败，请检查网络');
             });
         }
         updateStats();
-        initOsm();
+        initMap();
     </script>
 </body>
 </html>
