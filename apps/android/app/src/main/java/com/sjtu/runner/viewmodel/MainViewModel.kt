@@ -812,7 +812,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun currentRouteCoordinates(): List<LngLat> {
         val route = _selectedRoute.value ?: return emptyList()
         val raw = if (route.isDefault) {
-            GpsUtil.readCoordinates(getApplication())
+            routeManager.getRouteCoordinates(route)
         } else {
             val file = File(route.filePath)
             if (file.exists()) {
