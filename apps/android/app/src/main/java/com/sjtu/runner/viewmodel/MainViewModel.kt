@@ -10,6 +10,7 @@ import com.sjtu.runner.config.AppConfig
 import com.sjtu.runner.data.DataGenerator
 import com.sjtu.runner.data.LngLat
 import com.sjtu.runner.data.LogLevel
+import com.sjtu.runner.data.RecordedRunSummary
 import com.sjtu.runner.data.RunOutcome
 import com.sjtu.runner.network.ApiService
 import com.sjtu.runner.network.PointRules
@@ -132,6 +133,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _autoPlanApplied = MutableStateFlow<AutoPlanApplied?>(null)
     val autoPlanApplied: StateFlow<AutoPlanApplied?> = _autoPlanApplied
+
+    private val _goRunActive = MutableStateFlow(false)
+    val goRunActive: StateFlow<Boolean> = _goRunActive
+
+    private val _recordedRun = MutableStateFlow<RecordedRunSummary?>(null)
+    val recordedRun: StateFlow<RecordedRunSummary?> = _recordedRun
+
+    private val _recordedUploading = MutableStateFlow(false)
+    val recordedUploading: StateFlow<Boolean> = _recordedUploading
+
+    private val _recordedUploaded = MutableStateFlow(false)
+    val recordedUploaded: StateFlow<Boolean> = _recordedUploaded
+
+    private val _recordedSavedRouteName = MutableStateFlow<String?>(null)
+    val recordedSavedRouteName: StateFlow<String?> = _recordedSavedRouteName
 
     private var job: Job? = null
     private var previewJob: Job? = null
@@ -677,6 +693,107 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             startEndDistanceM = outcome.startEndDistanceM,
             samples = outcome.samples
         )
+    }
+
+    // ---------------------------------------------------------------- go run
+
+    fun openGoRun() {
+        _recordedRun.value = null
+        _recordedUploading.value = false
+        _recordedUploaded.value = false
+        _recordedSavedRouteName.value = null
+        _goRunActive.value = true
+    }
+
+    fun setRecordedRun(summary: RecordedRunSummary) {
+        _recordedRun.value = summary
+    }
+
+    fun closeGoRun() {
+        _goRunActive.value = false
+        _recordedRun.value = null
+        _recordedUploading.value = false
+    }
+
+    fun saveRecordedRoute(routeName: String) {
+        val summary = _recordedRun.value ?: return
+        if (!summary.canSaveRoute) {
+            notify("轨迹点不足或距离过短，无法保存为固定路线")
+            return
+        }
+        val trimmed = routeName.trim()
+        if (trimmed.isEmpty()) {
+            notify("请填写路线名称")
+            return
+        }
+        viewModelScope.launch {
+            val saved = routeManager.saveCustomRoute(trimmed, summary.toBd09RouteCoordinates())
+            if (saved != null) {
+                _recordedSavedRouteName.value = saved.name
+                loadRoutes()
+                _selectedRoute.value = saved
+                refreshPreviewForSelectedRoute()
+                logMsg(LogLevel.SUCCESS, "已保存固定路线「${saved.name}」（${saved.pointCount} 个点）")
+                notify("已保存固定路线「${saved.name}」")
+            } else {
+                notify("保存路线失败，请重试")
+            }
+        }
+    }
+
+    fun uploadRecordedRun() {
+        val summary = _recordedRun.value ?: return
+        if (_recordedUploading.value || _recordedUploaded.value) return
+        if (!summary.canUpload) {
+            notify("轨迹点不足，无法上传")
+            return
+        }
+        viewModelScope.launch {
+            _recordedUploading.value = true
+            try {
+                logMsg(LogLevel.INFO, "正在上传本次去跑步记录...")
+                val uid = api.getUid()
+                if (uid == null) {
+                    logMsg(LogLevel.ERROR, "UID 获取失败，需要登录 jAccount 后才能上传")
+                    triggerRelogin()
+                    return@launch
+                }
+                val firstPt = summary.points.firstOrNull()
+                val rules = api.getPointRules(
+                    authToken = uid,
+                    longitude = firstPt?.lonGcj ?: AppConfig.START_LONGITUDE,
+                    latitude = firstPt?.latGcj ?: AppConfig.START_LATITUDE
+                )
+                val payload = summary.buildUploadPayload(uid, rules)
+                val result = api.upload(uid, payload)
+                if (result.success) {
+                    _recordedUploaded.value = true
+                    logMsg(
+                        LogLevel.SUCCESS,
+                        String.format(
+                            "去跑步记录上传成功（%.2f km / %d 分 %d 秒）",
+                            summary.distanceM / 1000.0,
+                            summary.durationSec / 60,
+                            summary.durationSec % 60
+                        )
+                    )
+                    notify("本次跑步记录已成功上传")
+                    sessionSerial += 1
+                    refreshSemesterStats()
+                } else if (result.needRelogin) {
+                    logMsg(LogLevel.ERROR, "上传失败: ${result.message}")
+                    triggerRelogin()
+                } else {
+                    logMsg(LogLevel.ERROR, "上传失败: ${result.message}")
+                    notify("上传失败：${result.message}")
+                }
+            } catch (e: Exception) {
+                logMsg(LogLevel.ERROR, "上传出错: ${e.message ?: e.javaClass.simpleName}")
+                notify("上传出错：${e.message ?: "请检查网络"}")
+            } finally {
+                _recordedUploading.value = false
+            }
+        }
     }
 
     // ---------------------------------------------------------------- helpers

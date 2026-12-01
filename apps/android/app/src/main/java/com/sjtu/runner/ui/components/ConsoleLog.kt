@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.sjtu.runner.data.LogLevel
 import com.sjtu.runner.ui.theme.ConsoleOnDark
 import com.sjtu.runner.ui.theme.ConsoleTextStyle
+import com.sjtu.runner.ui.theme.ErrorRedDark
 import com.sjtu.runner.ui.theme.LocalAppColors
 import com.sjtu.runner.viewmodel.LogEntry
 
@@ -40,13 +41,13 @@ fun ConsoleLog(
     placeholder: String = "就绪。点击「开始任务」启动。"
 ) {
     val appColors = LocalAppColors.current
-    val errorColor = MaterialTheme.colorScheme.error
-    val levelColors = remember(appColors, errorColor) {
+    // 控制台始终为深色底，错误日志统一用高对比浅红，避免亮色模式下 #BA1A1A 看不清。
+    val levelColors = remember(appColors) {
         mapOf(
             LogLevel.INFO to appColors.consoleOn,
             LogLevel.SUCCESS to appColors.success,
             LogLevel.WARN to appColors.warning,
-            LogLevel.ERROR to errorColor
+            LogLevel.ERROR to ErrorRedDark
         )
     }
 

@@ -152,7 +152,7 @@ fun AboutPanel(modifier: Modifier = Modifier) {
             Text(
                 "• 请遵守学校规定，不得将本软件用于伪造运动数据或规避体育锻炼要求。\n" +
                     "• 开始任务前先预览实际轨迹，确认距离、起终点与路线连续性。\n" +
-                    "• 路线预览与自定义路线规划均使用 OpenStreetMap 在线底图；内置路线不可删除。\n" +
+                    "• 路线预览与自定义路线规划默认使用国内高德地图在线底图，不可用时自动切换 OpenStreetMap；内置路线不可删除。\n" +
                     "• 账号、密码与会话凭据仅在本地使用或保存在内存中，不会上传至第三方服务器。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -168,7 +168,8 @@ private fun LinkButton(
     onClick: () -> Unit
 ) {
     OutlinedButton(onClick = onClick) {
-        Icon(icon, null, modifier = Modifier.padding(end = 6.dp))
+        Icon(icon, null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(label)
     }
 }
