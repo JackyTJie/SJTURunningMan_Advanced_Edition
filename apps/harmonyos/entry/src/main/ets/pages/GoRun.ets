@@ -41,7 +41,7 @@ function formatElapsedClock(ms: number): string {
 }
 
 /**
- * 仿照交我办「去跑步」功能（二级全屏页，挂载于 Index Navigation 栈）。
+ * 「去跑步」实时跟跑页（二级全屏页，挂载于 Index Navigation 栈）。
  * 最小权限原则：仅用户主动打开本页时才请求前台定位，不申请后台定位权限。
  */
 @Component
@@ -412,7 +412,7 @@ export struct GoRunPage {
           .fontColor($r('app.color.text_primary'))
           .textAlign(TextAlign.Center)
 
-        Text('遵循最小权限原则，应用仅在你主动使用「去跑步」功能时申请前台定位，用于实时计算里程、配速并绘制运动轨迹，不会在后台收集位置。')
+        Text('仅在跟跑时使用前台定位，用于记录里程、配速与轨迹，退出后立即停止。')
           .fontSize(14)
           .lineHeight(21)
           .fontColor($r('app.color.text_secondary'))
