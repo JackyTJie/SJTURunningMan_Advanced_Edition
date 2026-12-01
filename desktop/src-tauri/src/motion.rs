@@ -189,6 +189,7 @@ fn track(samples: &[Sample], state: i32, stop: bool) -> Value {
         "trid":Uuid::new_v4().to_string(),"tstate":state})
 }
 
+#[cfg(test)]
 pub(crate) fn generate(
     input: &[Point],
     target: f64,
@@ -225,7 +226,11 @@ pub(crate) fn generate_with_pace(
         return Err("路线、距离、时间或配速规则无效".into());
     }
     if let Some((p_min, p_max)) = pace_range {
-        if !p_min.is_finite() || !p_max.is_finite() || p_min < 180.0 || p_max > 540.0 || p_min > p_max
+        if !p_min.is_finite()
+            || !p_max.is_finite()
+            || p_min < 180.0
+            || p_max > 540.0
+            || p_min > p_max
         {
             return Err("动态配速区间应在 3'00\"–9'00\"/km 之间".into());
         }

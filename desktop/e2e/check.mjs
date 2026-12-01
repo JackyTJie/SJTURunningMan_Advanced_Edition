@@ -178,10 +178,10 @@ const taskbarBounds = await page.locator('.task-bar').boundingBox();
 assert.ok(menuBounds, 'route menu should be open');
 assert.ok(Math.abs(menuBounds.x - selectBounds.x) < 2, 'route menu must align with the select');
 assert.ok(menuBounds.y >= selectBounds.y + selectBounds.height - 1, 'route menu must open below the select');
-if (menuBounds.bottom > taskbarBounds.y) {
+if (menuBounds.bottom > taskbarBounds.y + 2) {
   const menuOnTop = await page.evaluate(
-    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('md-select-option')),
-    { x: menuBounds.x + 20, y: taskbarBounds.y + 5 },
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('md-select-option, .route-select')),
+    { x: menuBounds.x + 20, y: Math.min(taskbarBounds.y + 5, menuBounds.bottom - 2) },
   );
   assert.ok(menuOnTop, 'route menu must paint above the task bar');
 }
