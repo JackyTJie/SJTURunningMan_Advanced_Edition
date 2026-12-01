@@ -9,10 +9,10 @@
     <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&amp;logoColor=white" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&amp;logoColor=black" />
     <img alt="Material Design 3" src="https://img.shields.io/badge/Material%20Design-3-6750A4?logo=materialdesign&amp;logoColor=white" />
-    <img alt="Desktop" src="https://img.shields.io/badge/Desktop-v4.5.0-0078D4?logo=windows&amp;logoColor=white" />
-    <img alt="Android" src="https://img.shields.io/badge/Android-v4.5.0-3DDC84?logo=android&amp;logoColor=white" />
-    <img alt="iOS" src="https://img.shields.io/badge/iOS-v4.5.0-000000?logo=apple&amp;logoColor=white" />
-    <img alt="HarmonyOS" src="https://img.shields.io/badge/HarmonyOS-v4.5.0-0FB4A9?logo=harmonyos&amp;logoColor=white" />
+    <img alt="Desktop" src="https://img.shields.io/badge/Desktop-v4.5.1-0078D4?logo=windows&amp;logoColor=white" />
+    <img alt="Android" src="https://img.shields.io/badge/Android-v4.5.1-3DDC84?logo=android&amp;logoColor=white" />
+    <img alt="iOS" src="https://img.shields.io/badge/iOS-v4.5.1-000000?logo=apple&amp;logoColor=white" />
+    <img alt="HarmonyOS" src="https://img.shields.io/badge/HarmonyOS-v4.5.1-0FB4A9?logo=harmonyos&amp;logoColor=white" />
   </p>
 
   <p>
