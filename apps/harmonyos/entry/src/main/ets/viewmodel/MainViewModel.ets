@@ -7,6 +7,7 @@ import { RouteManager } from '../service/RouteManager';
 import { GpsUtil } from '../service/GpsUtil';
 import { CookieService } from '../service/CookieService';
 import { DataGenerator } from '../service/DataGenerator';
+import { RecordedRunSummary } from '../service/LiveRunRecorder';
 import { AppConfig } from '../config/AppConfig';
 import { parseDate, yesterday, pad2, randomInt } from '../utils/FormatUtil';
 import {
@@ -148,6 +149,11 @@ export class MainViewModel {
   @Trace paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC;
   /** 最近一次自动排计划的结果（界面据此改写次数与距离） */
   @Trace autoPlanApplied: AutoPlanApplied | undefined = undefined;
+  /** 去跑步实录结算状态 */
+  @Trace recordedRun: RecordedRunSummary | undefined = undefined;
+  @Trace recordedUploading: boolean = false;
+  @Trace recordedUploaded: boolean = false;
+  @Trace recordedSavedRouteName: string | undefined = undefined;
 
   /** 触发重新登录时的回调（等价 MainActivity 设置的 onReloginRequired） */
   onReloginRequired: (() => void) | null = null;
@@ -901,6 +907,96 @@ export class MainViewModel {
     this.preview = new RoutePreview(title, status, outcome.distanceM / 1000.0,
       outcome.durationSec / 60.0, outcome.pointCount, outcome.segmentCount, outcome.jumpCount,
       outcome.maxSegmentM, outcome.startEndDistanceM, outcome.samples);
+  }
+
+  // ==================== 去跑步 ====================
+
+  resetGoRun(): void {
+    this.recordedRun = undefined;
+    this.recordedUploading = false;
+    this.recordedUploaded = false;
+    this.recordedSavedRouteName = undefined;
+  }
+
+  setRecordedRun(summary: RecordedRunSummary): void {
+    this.recordedRun = summary;
+  }
+
+  saveRecordedRoute(routeName: string): void {
+    const summary = this.recordedRun;
+    if (summary === undefined) {
+      return;
+    }
+    if (!summary.canSaveRoute) {
+      this.notify('轨迹点不足或距离过短，无法保存为固定路线');
+      return;
+    }
+    const trimmed = routeName.trim();
+    if (trimmed.length === 0) {
+      this.notify('请填写路线名称');
+      return;
+    }
+    const saved = this.routeManager.saveCustomRoute(trimmed, summary.toBd09RouteCoordinates());
+    if (saved !== null) {
+      this.recordedSavedRouteName = saved.name;
+      this.loadRoutes();
+      this.selectedRoute = saved;
+      this.refreshPreviewForSelectedRoute();
+      this.logMsg(LogLevel.SUCCESS, `已保存固定路线「${saved.name}」（${saved.pointCount} 个点）`);
+      this.notify(`已保存固定路线「${saved.name}」`);
+    } else {
+      this.notify('保存路线失败，请重试');
+    }
+  }
+
+  async uploadRecordedRun(): Promise<void> {
+    const summary = this.recordedRun;
+    if (summary === undefined || this.recordedUploading || this.recordedUploaded) {
+      return;
+    }
+    if (!summary.canUpload) {
+      this.notify('轨迹点不足，无法上传');
+      return;
+    }
+    this.recordedUploading = true;
+    try {
+      this.logMsg(LogLevel.INFO, '正在上传本次去跑步记录...');
+      const uid = await this.api.getUid();
+      if (uid === null) {
+        this.logMsg(LogLevel.ERROR, 'UID 获取失败，需要登录 jAccount 后才能上传');
+        this.triggerRelogin();
+        return;
+      }
+      const firstPt = summary.points.length > 0 ? summary.points[0] : undefined;
+      const rules = await this.api.getPointRules(
+        uid,
+        firstPt !== undefined ? firstPt.lonGcj : AppConfig.START_LONGITUDE,
+        firstPt !== undefined ? firstPt.latGcj : AppConfig.START_LATITUDE
+      );
+      const payload = summary.buildUploadPayload(uid, rules);
+      const result = await this.api.upload(uid, payload);
+      if (result.success) {
+        this.recordedUploaded = true;
+        const mins = Math.floor(summary.durationSec / 60);
+        const secs = summary.durationSec % 60;
+        this.logMsg(LogLevel.SUCCESS,
+          `去跑步记录上传成功（${(summary.distanceM / 1000.0).toFixed(2)} km / ${mins} 分 ${secs} 秒）`);
+        this.notify('本次跑步记录已成功上传');
+        this.sessionSerial += 1;
+        this.refreshSemesterStats();
+      } else if (result.needRelogin) {
+        this.logMsg(LogLevel.ERROR, `上传失败: ${result.message}`);
+        this.triggerRelogin();
+      } else {
+        this.logMsg(LogLevel.ERROR, `上传失败: ${result.message}`);
+        this.notify(`上传失败：${result.message}`);
+      }
+    } catch (e) {
+      this.logMsg(LogLevel.ERROR, `上传出错: ${errorText(e as Object)}`);
+      this.notify(`上传出错：${errorText(e as Object)}`);
+    } finally {
+      this.recordedUploading = false;
+    }
   }
 
   // ==================== 重新登录 ====================

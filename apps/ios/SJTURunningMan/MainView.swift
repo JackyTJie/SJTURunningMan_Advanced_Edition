@@ -2,17 +2,17 @@
 //  MainView.swift
 //  SJTURunningMan
 //
-//  主界面：四个页面 —— 工作台 / 路线 / 任务日志 / 关于软件。
+//  主界面：四个页面 —— 工作台 / 路线 / 任务日志 / 去跑步（关于软件由右上角 i 打开）。
 //  卡片与按钮采用 iOS 26/27 Liquid Glass 外观。
 //
 
 import SwiftUI
 
 private let navTabs: [LiquidTabItem] = [
-    LiquidTabItem(id: 0, title: "工作台", systemImage: "figure.run"),
+    LiquidTabItem(id: 0, title: "工作台", systemImage: "slider.horizontal.3"),
     LiquidTabItem(id: 1, title: "路线", systemImage: "map"),
     LiquidTabItem(id: 2, title: "任务日志", systemImage: "terminal"),
-    LiquidTabItem(id: 3, title: "关于软件", systemImage: "info.circle")
+    LiquidTabItem(id: 3, title: "去跑步", systemImage: "figure.run")
 ]
 
 struct MainView: View {
@@ -22,6 +22,7 @@ struct MainView: View {
 
     // 弹窗与导航
     @State private var tab = 0
+    @State private var showAbout = false
     @State private var showLogin = false
     @State private var showRouteDesign = false
     @State private var showDatePicker = false
@@ -77,7 +78,7 @@ struct MainView: View {
                         tabPage(for: 0) { workbenchTab }
                         tabPage(for: 1) { routesTab }
                         tabPage(for: 2) { logsTab }
-                        tabPage(for: 3) { AboutPanel() }
+                        tabPage(for: 3) { goRunTab }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                 }
@@ -121,6 +122,34 @@ struct MainView: View {
         .sheet(isPresented: $showDatePicker) {
             DatePickerSheet(date: $startDate)
         }
+        .sheet(isPresented: $showAbout) {
+            NavigationStack {
+                ScrollView {
+                    AboutPanel()
+                        .padding(16)
+                }
+                .background(AppTheme.background)
+                .navigationTitle("关于软件")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") {
+                            showAbout = false
+                        }
+                    }
+                }
+            }
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $viewModel.goRunActive) {
+            GoRunView(viewModel: viewModel)
+        }
+        #else
+        .sheet(isPresented: $viewModel.goRunActive) {
+            GoRunView(viewModel: viewModel)
+                .frame(minWidth: 420, minHeight: 720)
+        }
+        #endif
     }
 
     // MARK: - 背景与工具栏
@@ -152,7 +181,16 @@ struct MainView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                showAbout = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(AppTheme.onSurface)
+            }
+            .accessibilityLabel("关于软件")
+
             Button {
                 showLogin = true
             } label: {
@@ -200,6 +238,40 @@ struct MainView: View {
             reloginBanner
         }
         settingsSection
+        DisclaimerNotice()
+    }
+
+    // MARK: - 去跑步
+
+    @ViewBuilder
+    private var goRunTab: some View {
+        SectionCard(
+            title: "交我办 · 去跑步",
+            icon: "figure.run",
+            supporting: "独立实时跟跑页面，仿照交我办校园跑布局",
+            elevated: true
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("• 仅在点击进入去跑步时按需申请前台定位权限，退出后立即停止定位采集。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Text(String(format: "• 达标参考：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km；跑步中支持暂停、继续与长按结束。", AppConfig.minDistanceKm))
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Text("• 跑完结算页可自由决定：是否上传本次实际轨迹记录（\(viewModel.loggedIn ? "当前已登录" : "可先跑完再登录")），以及是否转为 BD09 固定路线保存。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Button {
+                    viewModel.openGoRun()
+                } label: {
+                    Label(viewModel.running ? "批量任务运行中，请先停止" : "开始去跑步", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(viewModel.running)
+            }
+        }
         DisclaimerNotice()
     }
 

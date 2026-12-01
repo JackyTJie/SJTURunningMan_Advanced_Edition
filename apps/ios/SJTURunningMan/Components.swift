@@ -738,15 +738,21 @@ struct MenuDropdown: View {
 struct RoutePreviewCanvas: View {
     let samples: [TrackSample]
     var jumpCount: Int = 0
+    var currentPoint: TrackSample? = nil
+    var followCurrent: Bool = false
 
     var body: some View {
         ZStack {
-            if samples.count < 2 {
+            if samples.count < 2 && currentPoint == nil {
                 Text("暂无可预览路线")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(AppTheme.onSurfaceVariant)
             } else {
-                RoutePreviewWebView(samples: samples)
+                RoutePreviewWebView(
+                    samples: samples,
+                    currentPoint: currentPoint,
+                    followCurrent: followCurrent
+                )
             }
         }
     }
@@ -764,26 +770,54 @@ private func encodeRoutePreviewSamplesJSON(_ samples: [TrackSample]) -> String {
     return json
 }
 
+private func encodeRoutePreviewPointJSON(_ point: TrackSample?) -> String {
+    guard let point, point.longitude.isFinite, point.latitude.isFinite else { return "null" }
+    return "{\"lon\":\(point.longitude),\"lat\":\(point.latitude)}"
+}
+
+private func buildRoutePreviewScript(
+    samples: [TrackSample],
+    currentPoint: TrackSample?,
+    followCurrent: Bool
+) -> String {
+    let samplesJSON = encodeRoutePreviewSamplesJSON(samples)
+    if currentPoint != nil {
+        return "window.setLiveRunData(\(samplesJSON), \(encodeRoutePreviewPointJSON(currentPoint)), \(followCurrent))"
+    }
+    return "window.setRouteData(\(samplesJSON))"
+}
+
 private final class RoutePreviewWebCoordinator: NSObject, WKNavigationDelegate {
     var isLoaded = false
-    var pendingJSON = "[]"
-    var lastSentJSON: String?
+    var pendingScript = "window.setRouteData([])"
+    var lastSentScript: String?
     var lastSamples: [TrackSample]?
+    var lastCurrentPoint: TrackSample?
+    var lastFollowCurrent = false
 
-    func pushIfNeeded(to webView: WKWebView, samples: [TrackSample]) {
-        guard lastSamples != samples else { return }
+    func pushIfNeeded(
+        to webView: WKWebView,
+        samples: [TrackSample],
+        currentPoint: TrackSample?,
+        followCurrent: Bool
+    ) {
+        guard lastSamples != samples || lastCurrentPoint != currentPoint || lastFollowCurrent != followCurrent else {
+            return
+        }
         lastSamples = samples
-        let json = encodeRoutePreviewSamplesJSON(samples)
-        pendingJSON = json
-        guard isLoaded, lastSentJSON != json else { return }
-        lastSentJSON = json
-        webView.evaluateJavaScript("window.setRouteData(\(json))", completionHandler: nil)
+        lastCurrentPoint = currentPoint
+        lastFollowCurrent = followCurrent
+        let script = buildRoutePreviewScript(samples: samples, currentPoint: currentPoint, followCurrent: followCurrent)
+        pendingScript = script
+        guard isLoaded, lastSentScript != script else { return }
+        lastSentScript = script
+        webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoaded = true
-        lastSentJSON = pendingJSON
-        webView.evaluateJavaScript("window.setRouteData(\(pendingJSON))", completionHandler: nil)
+        lastSentScript = pendingScript
+        webView.evaluateJavaScript(pendingScript, completionHandler: nil)
     }
 }
 
@@ -798,6 +832,8 @@ private func loadRoutePreviewHTML(into webView: WKWebView) {
 #if canImport(UIKit)
 private struct RoutePreviewWebView: UIViewRepresentable {
     let samples: [TrackSample]
+    let currentPoint: TrackSample?
+    let followCurrent: Bool
 
     func makeCoordinator() -> RoutePreviewWebCoordinator {
         RoutePreviewWebCoordinator()
@@ -812,13 +848,24 @@ private struct RoutePreviewWebView: UIViewRepresentable {
         webView.scrollView.bounces = false
         webView.navigationDelegate = context.coordinator
         context.coordinator.lastSamples = samples
-        context.coordinator.pendingJSON = encodeRoutePreviewSamplesJSON(samples)
+        context.coordinator.lastCurrentPoint = currentPoint
+        context.coordinator.lastFollowCurrent = followCurrent
+        context.coordinator.pendingScript = buildRoutePreviewScript(
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
         loadRoutePreviewHTML(into: webView)
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
-        context.coordinator.pushIfNeeded(to: webView, samples: samples)
+        context.coordinator.pushIfNeeded(
+            to: webView,
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: RoutePreviewWebCoordinator) {
@@ -829,6 +876,8 @@ private struct RoutePreviewWebView: UIViewRepresentable {
 #else
 private struct RoutePreviewWebView: NSViewRepresentable {
     let samples: [TrackSample]
+    let currentPoint: TrackSample?
+    let followCurrent: Bool
 
     func makeCoordinator() -> RoutePreviewWebCoordinator {
         RoutePreviewWebCoordinator()
@@ -840,13 +889,24 @@ private struct RoutePreviewWebView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
         context.coordinator.lastSamples = samples
-        context.coordinator.pendingJSON = encodeRoutePreviewSamplesJSON(samples)
+        context.coordinator.lastCurrentPoint = currentPoint
+        context.coordinator.lastFollowCurrent = followCurrent
+        context.coordinator.pendingScript = buildRoutePreviewScript(
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
         loadRoutePreviewHTML(into: webView)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        context.coordinator.pushIfNeeded(to: webView, samples: samples)
+        context.coordinator.pushIfNeeded(
+            to: webView,
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: RoutePreviewWebCoordinator) {

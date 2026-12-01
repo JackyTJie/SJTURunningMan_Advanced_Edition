@@ -58,6 +58,11 @@ final class MainViewModel {
     var paceMinSec = AppConfig.defaultPaceMinSec
     var paceMaxSec = AppConfig.defaultPaceMaxSec
     var autoPlanApplied: AutoPlanApplied?
+    var goRunActive = false
+    var recordedRun: RecordedRunSummary?
+    var recordedUploading = false
+    var recordedUploaded = false
+    var recordedSavedRouteName: String?
 
     /// 记录当前 UI 配置，供路线冲突确认后复用。
     private(set) var currentConfig = RunConfig()
@@ -586,6 +591,98 @@ final class MainViewModel {
             startEndDistanceM: outcome.startEndDistanceM,
             samples: outcome.samples
         )
+    }
+
+    // MARK: - 去跑步
+
+    func openGoRun() {
+        recordedRun = nil
+        recordedUploading = false
+        recordedUploaded = false
+        recordedSavedRouteName = nil
+        goRunActive = true
+    }
+
+    func setRecordedRun(_ summary: RecordedRunSummary) {
+        recordedRun = summary
+    }
+
+    func closeGoRun() {
+        goRunActive = false
+        recordedRun = nil
+        recordedUploading = false
+    }
+
+    func saveRecordedRoute(name: String) {
+        guard let summary = recordedRun else { return }
+        guard summary.canSaveRoute else {
+            notify("轨迹点不足或距离过短，无法保存为固定路线")
+            return
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            notify("请填写路线名称")
+            return
+        }
+        if let saved = routeManager.saveCustomRoute(name: trimmed, coordinates: summary.toBd09RouteCoordinates()) {
+            recordedSavedRouteName = saved.name
+            loadRoutes()
+            selectedRoute = saved
+            refreshPreviewForSelectedRoute()
+            logMsg(.success, "已保存固定路线「\(saved.name)」（\(saved.pointCount) 个点）")
+            notify("已保存固定路线「\(saved.name)」")
+        } else {
+            notify("保存路线失败，请重试")
+        }
+    }
+
+    func uploadRecordedRun() {
+        guard let summary = recordedRun else { return }
+        guard !recordedUploading, !recordedUploaded else { return }
+        guard summary.canUpload else {
+            notify("轨迹点不足，无法上传")
+            return
+        }
+        recordedUploading = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.recordedUploading = false }
+            self.logMsg(.info, "正在上传本次去跑步记录...")
+            guard let uid = await self.api.getUid() else {
+                self.logMsg(.error, "UID 获取失败，需要登录 jAccount 后才能上传")
+                self.triggerRelogin()
+                return
+            }
+            let firstPt = summary.points.first
+            let rules = await self.api.getPointRules(
+                authToken: uid,
+                longitude: firstPt?.lonGcj ?? AppConfig.startLongitude,
+                latitude: firstPt?.latGcj ?? AppConfig.startLatitude
+            )
+            let payload = summary.buildUploadPayload(userId: uid, rules: rules)
+            let result = await self.api.upload(authToken: uid, payload: payload)
+            if result.success {
+                self.recordedUploaded = true
+                self.logMsg(
+                    .success,
+                    String(
+                        format: "去跑步记录上传成功（%.2f km / %d 分 %d 秒）",
+                        summary.distanceM / 1000.0,
+                        summary.durationSec / 60,
+                        summary.durationSec % 60
+                    )
+                )
+                self.notify("本次跑步记录已成功上传")
+                self.sessionSerial += 1
+                self.refreshSemesterStats()
+            } else if result.needRelogin {
+                self.logMsg(.error, "上传失败: \(result.message)")
+                self.triggerRelogin()
+            } else {
+                self.logMsg(.error, "上传失败: \(result.message)")
+                self.notify("上传失败：\(result.message)")
+            }
+        }
     }
 
     // MARK: - 辅助
