@@ -73,6 +73,7 @@ export class RunConfig {
 const PREFS_NAME: string = 'app_prefs';
 /** 跳过已有记录的日期（等价 Android KEY_SKIP_EXISTING） */
 const KEY_SKIP_EXISTING: string = 'skip_existing';
+const KEY_SMART_FIT: string = 'smart_fit';
 const KEY_PACE_MIN_SEC: string = 'pace_min_sec';
 const KEY_PACE_MAX_SEC: string = 'pace_max_sec';
 /** 自动排计划是否生效 / 上次生效的次数与距离（跨启动保留，等价 Android 的四个 KEY_PLAN_AUTO_*） */
@@ -144,6 +145,8 @@ export class MainViewModel {
   @Trace semesterWeeks: CalendarWeek[] = placeholderWeeks(todayCst());
   /** 是否跳过已有记录的日期（默认开启，持久化在 app_prefs/skip_existing） */
   @Trace skipExisting: boolean = true;
+  /** 是否启用本地几何智能拟合补点（默认关闭） */
+  @Trace smartFit: boolean = false;
   /** 动态配速区间（秒/公里，默认 4'30"–6'00"） */
   @Trace paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC;
   @Trace paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC;
@@ -291,15 +294,19 @@ export class MainViewModel {
     if (route === undefined) {
       return [];
     }
+    let raw: GpsPoint[];
     if (route.isDefault) {
-      return this.routeManager.readDefaultRouteCoordinates();
+      raw = await this.routeManager.readDefaultRouteCoordinates();
+    } else {
+      const points = GpsUtil.readCoordinatesFromFile(route.filePath);
+      if (points.length === 0) {
+        this.logMsg(LogLevel.WARN, '路线文件不存在，使用默认路线');
+        raw = await this.routeManager.readDefaultRouteCoordinates();
+      } else {
+        raw = points;
+      }
     }
-    const points = GpsUtil.readCoordinatesFromFile(route.filePath);
-    if (points.length === 0) {
-      this.logMsg(LogLevel.WARN, '路线文件不存在，使用默认路线');
-      return this.routeManager.readDefaultRouteCoordinates();
-    }
-    return points;
+    return this.smartFit ? DataGenerator.smartFit(raw, 6.0) : raw;
   }
 
   // ==================== 学期统计 / 自动排计划 ====================
@@ -427,6 +434,21 @@ export class MainViewModel {
     }
   }
 
+  /** 切换本地几何智能拟合补点并持久化 */
+  setSmartFit(value: boolean): void {
+    this.smartFit = value;
+    const store = this.prefs();
+    if (store !== undefined) {
+      try {
+        store.putSync(KEY_SMART_FIT, value);
+        store.flushSync();
+      } catch (e) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'persist smart_fit failed: %{public}s', errorText(e as Object));
+      }
+    }
+    this.refreshPreviewForSelectedRoute();
+  }
+
   /** 更新动态配速区间并持久化 */
   setPaceRange(minSec: number, maxSec: number): void {
     const lo = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(minSec)));
@@ -495,6 +517,10 @@ export class MainViewModel {
       const skip = store.getSync(KEY_SKIP_EXISTING, true);
       if (typeof skip === 'boolean') {
         this.skipExisting = skip as boolean;
+      }
+      const smart = store.getSync(KEY_SMART_FIT, false);
+      if (typeof smart === 'boolean') {
+        this.smartFit = smart as boolean;
       }
       const rawMin = store.getSync(KEY_PACE_MIN_SEC, AppConfig.DEFAULT_PACE_MIN_SEC);
       const rawMax = store.getSync(KEY_PACE_MAX_SEC, AppConfig.DEFAULT_PACE_MAX_SEC);
@@ -795,10 +821,10 @@ export class MainViewModel {
 
   /** 起始时刻：给定日期 + 配置时间，再叠加 ±10 分钟 / ±30 秒的随机波动 */
   private baseStartDateTimeMs(config: RunConfig, date: Date): number {
-    const base = new Date(date.getFullYear(), date.getMonth(), date.getDate(),
-      config.hour, config.minute, config.second);
+    const baseMs = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(),
+      config.hour - 8, config.minute, config.second);
     const jitterMs = randomInt(-600, 600) * 1000 + randomInt(-30, 30) * 1000;
-    return base.getTime() + jitterMs;
+    return baseMs + jitterMs;
   }
 
   private static formatDateTime(ms: number): string {

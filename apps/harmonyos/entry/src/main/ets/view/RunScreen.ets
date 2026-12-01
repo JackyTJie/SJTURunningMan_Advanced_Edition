@@ -585,6 +585,31 @@ export struct RunScreen {
       SectionDivider()
 
       Row({ space: 10 }) {
+        Column({ space: 2 }) {
+          Text('智能几何拟合补点')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+          Text('自动识别操场椭圆跑道或道路转弯，本地圆角化并均匀补点。')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Toggle({ type: ToggleType.Switch, isOn: this.viewModel.smartFit })
+          .selectedColor($r('app.color.brand_primary'))
+          .enabled(!this.viewModel.running)
+          .onChange((isOn: boolean): void => {
+            this.viewModel.setSmartFit(isOn);
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      SectionDivider()
+
+      Row({ space: 10 }) {
         Button('预览路线')
           .fontSize(14)
           .height(40)

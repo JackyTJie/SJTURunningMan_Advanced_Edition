@@ -246,19 +246,16 @@ struct MainView: View {
     @ViewBuilder
     private var goRunTab: some View {
         SectionCard(
-            title: "交我办 · 去跑步",
+            title: "去跑步",
             icon: "figure.run",
-            supporting: "独立实时跟跑页面，仿照交我办校园跑布局",
+            supporting: "实时 GPS 记录，结束后可上传或存为路线",
             elevated: true
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("• 仅在点击进入去跑步时按需申请前台定位权限，退出后立即停止定位采集。")
+                Text(String(format: "• 达标要求：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km", AppConfig.minDistanceKm))
                     .font(.caption)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
-                Text(String(format: "• 达标参考：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km；跑步中支持暂停、继续与长按结束。", AppConfig.minDistanceKm))
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.onSurfaceVariant)
-                Text("• 跑完结算页可自由决定：是否上传本次实际轨迹记录（\(viewModel.loggedIn ? "当前已登录" : "可先跑完再登录")），以及是否转为 BD09 固定路线保存。")
+                Text("• 仅在跟跑时使用前台定位；支持暂停、继续与长按结束，结束后可选择上传（\(viewModel.loggedIn ? "已登录" : "可先跑完再登录")）或保存为路线")
                     .font(.caption)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
                 Button {
@@ -352,6 +349,24 @@ struct MainView: View {
                         StatusPill(text: "\(jumps) 处跳段", color: AppTheme.error)
                     }
                 }
+
+                SectionDivider()
+
+                Toggle(isOn: Binding(
+                    get: { viewModel.smartFit },
+                    set: { viewModel.setSmartFit($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("智能几何拟合补点")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(AppTheme.onSurface)
+                        Text("自动识别操场椭圆跑道或道路转弯，本地圆角化并均匀补点。")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.onSurfaceVariant)
+                    }
+                }
+                .tint(AppTheme.primary)
+                .disabled(viewModel.running)
 
                 SectionDivider()
 

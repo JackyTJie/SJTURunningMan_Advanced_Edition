@@ -205,8 +205,10 @@ enum DataGenerator {
     let path = try Path(raw, rng.range(3.0, 8.0))
     let offset = closed ? rng.range(0.0, path.length) : rng.range(0.0, min(25.0, path.length / 4.0))
     let dir = closed && rng.unit() < 0.5 ? -1.0 : 1.0
-    let safeLow = max(1000.0 / Double(rules.spmax) + 0.18, 0.5)
-    let safeHigh = min(1000.0 / Double(rules.spmin) - 0.18, 5.2)
+    let rawSafeLow = max(1000.0 / Double(rules.spmax) + 0.18, 0.5)
+    let rawSafeHigh = min(1000.0 / Double(rules.spmin) - 0.18, 5.2)
+    let safeLow = rawSafeLow < rawSafeHigh ? rawSafeLow : low
+    let safeHigh = rawSafeLow < rawSafeHigh ? rawSafeHigh : high
     let base: Double
     let drift: Double
     let customEndV: Double?
@@ -399,5 +401,151 @@ enum DataGenerator {
         TrackSample(longitude: $0.p.lon, latitude: $0.p.lat, timeMs: $0.time)
       },
       paceMinPerKm: Double(duration) / (actual / 1000.0) / 60.0)
+  }
+
+  /// 本地离线几何智能拟合：识别操场椭圆跑道或道路转弯圆角化并均匀补点，输入输出保持 BD09。
+  static func smartFit(_ points: [Coord], spacingM: Double = 6.0) -> [Coord] {
+    guard points.count >= 2 else { return points }
+    let spacing = clamp(spacingM, 2.0, 20.0)
+    let origin = points[0]
+    let sy = 6_371_000.0 * .pi / 180.0
+    let sx = sy * max(cos(origin.lat * .pi / 180.0), 1e-6)
+    let xy = points.map { XY(x: ($0.lon - origin.lon) * sx, y: ($0.lat - origin.lat) * sy) }
+    let fitted = tryFitStadiumXy(xy, spacing) ?? fitRoadCornersXy(xy, spacing)
+    return fitted.map { Coord(lon: origin.lon + $0.x / sx, lat: origin.lat + $0.y / sy) }
+  }
+
+  private static func resampleXy(_ pts: [XY], _ spacing: Double) -> [XY] {
+    guard pts.count >= 2 else { return pts }
+    var out = [pts[0]]
+    var acc = 0.0
+    for i in 0..<(pts.count - 1) {
+      var curA = pts[i]
+      let b = pts[i + 1]
+      let d = curA.distance(b)
+      if d < 1e-6 { continue }
+      var rem = d
+      while acc + rem >= spacing {
+        let need = spacing - acc
+        let f = need / rem
+        let next = curA.mix(b, f)
+        out.append(next)
+        curA = next
+        rem -= need
+        acc = 0.0
+      }
+      acc += rem
+    }
+    if let tail = pts.last, tail.distance(out.last!) > 0.5 { out.append(tail) }
+    return out
+  }
+
+  private static func tryFitStadiumXy(_ xy: [XY], _ spacing: Double) -> [XY]? {
+    guard xy.count >= 6 else { return nil }
+    var raw = xy
+    let closeDist = raw[0].distance(raw.last!)
+    guard closeDist <= 35.0 else { return nil }
+    if closeDist < 2.0 && raw.count > 3 { raw.removeLast() }
+    let n = raw.count
+    var perim = 0.0; var area2 = 0.0
+    for i in 0..<n {
+      let a = raw[i]; let b = raw[(i + 1) % n]
+      perim += a.distance(b)
+      area2 += a.x * b.y - b.x * a.y
+    }
+    guard (240.0...620.0).contains(perim) else { return nil }
+    let ccw = area2 >= 0.0
+    var uniform = resampleXy(raw + [raw[0]], 4.0)
+    if uniform.count > 2 { uniform.removeLast() }
+    let uLen = Double(uniform.count)
+    let mx = uniform.reduce(0.0) { $0 + $1.x } / uLen
+    let my = uniform.reduce(0.0) { $0 + $1.y } / uLen
+    var cxx = 0.0; var cxy = 0.0; var cyy = 0.0
+    for p in uniform {
+      let dx = p.x - mx; let dy = p.y - my
+      cxx += dx * dx; cxy += dx * dy; cyy += dy * dy
+    }
+    let theta = 0.5 * atan2(2.0 * cxy, cxx - cyy)
+    let ux = cos(theta); let uy = sin(theta)
+    let vx = -uy; let vy = ux
+    var uMin = Double.infinity; var uMax = -Double.infinity
+    var vMin = Double.infinity; var vMax = -Double.infinity
+    let uv: [XY] = raw.map { p in
+      let dx = p.x - mx; let dy = p.y - my
+      let pu = dx * ux + dy * uy; let pv = dx * vx + dy * vy
+      uMin = min(uMin, pu); uMax = max(uMax, pu)
+      vMin = min(vMin, pv); vMax = max(vMax, pv)
+      return XY(x: pu, y: pv)
+    }
+    let uCenter = (uMin + uMax) * 0.5
+    let vCenter = (vMin + vMax) * 0.5
+    var r = (vMax - vMin) * 0.5
+    let h = max(0.0, (uMax - uMin) - (vMax - vMin)) * 0.5
+    guard (22.0...62.0).contains(r), (12.0...85.0).contains(h) else { return nil }
+    func signedDist(_ p: XY, _ radius: Double) -> Double {
+      let lu = p.x - uCenter; let lv = p.y - vCenter
+      return abs(lu) <= h ? abs(lv) - radius : hypot(abs(lu) - h, lv) - radius
+    }
+    r = max(15.0, r + uv.reduce(0.0) { $0 + signedDist($1, r) } / Double(uv.count))
+    let rmse = sqrt(uv.reduce(0.0) { let e = signedDist($1, r); return $0 + e * e } / Double(uv.count))
+    let stadiumPerim = 4.0 * h + 2.0 * .pi * r
+    guard rmse <= 11.5, abs(stadiumPerim - perim) / stadiumPerim <= 0.22 else { return nil }
+    let cx = mx + uCenter * ux + vCenter * vx
+    let cy = my + uCenter * uy + vCenter * vy
+    func localToWorld(_ lu: Double, _ lv: Double) -> XY {
+      XY(x: cx + lu * ux + lv * vx, y: cy + lu * uy + lv * vy)
+    }
+    let arcLen = .pi * r
+    let seg1 = 2.0 * h; let seg2 = 2.0 * h + arcLen; let seg3 = 4.0 * h + arcLen
+    func stadiumAt(_ s: Double) -> XY {
+      let w = (s.truncatingRemainder(dividingBy: stadiumPerim) + stadiumPerim)
+        .truncatingRemainder(dividingBy: stadiumPerim)
+      if w < seg1 { return localToWorld(-h + w, -r) }
+      if w < seg2 { let a = -.pi * 0.5 + (w - seg1) / r; return localToWorld(h + r * cos(a), r * sin(a)) }
+      if w < seg3 { return localToWorld(h - (w - seg2), r) }
+      let a = .pi * 0.5 + (w - seg3) / r
+      return localToWorld(-h + r * cos(a), r * sin(a))
+    }
+    let count = max(24, Int((stadiumPerim / spacing).rounded()))
+    var bestS = 0.0; var bestD = Double.infinity
+    for m in 0..<(count * 2) {
+      let cand = stadiumPerim * Double(m) / Double(count * 2)
+      let d = stadiumAt(cand).distance(raw[0])
+      if d < bestD { bestD = d; bestS = cand }
+    }
+    return (0...count).map { j in
+      let delta = stadiumPerim * Double(j) / Double(count)
+      return stadiumAt(ccw ? bestS + delta : bestS - delta)
+    }
+  }
+
+  private static func fitRoadCornersXy(_ xy: [XY], _ spacing: Double) -> [XY] {
+    let closed = xy.count >= 3 && xy[0].distance(xy.last!) <= 25.0
+    var raw = xy
+    if closed && raw[0].distance(raw.last!) < 1.0 { raw.removeLast() }
+    let n = raw.count
+    var dense: [XY] = []
+    for i in 0..<n {
+      if !closed && (i == 0 || i == n - 1) { dense.append(raw[i]); continue }
+      let a = raw[(i + n - 1) % n]; let b = raw[i]; let c = raw[(i + 1) % n]
+      let ab = a.distance(b); let bc = b.distance(c)
+      if ab < 0.5 || bc < 0.5 { dense.append(b); continue }
+      let dot = clamp(((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc), -1.0, 1.0)
+      let turnAngle = acos(dot)
+      if turnAngle > 10.0 * .pi / 180.0 && turnAngle < 155.0 * .pi / 180.0 {
+        let targetR = turnAngle <= 45.0 * .pi / 180.0 ? 12.0 : 8.0
+        let trim = min(targetR, min(ab * 0.45, bc * 0.45))
+        let pre = b.mix(a, trim / ab); let post = b.mix(c, trim / bc)
+        for k in 0...10 {
+          let f = Double(k) / 10.0; let u = 1.0 - f
+          dense.append(XY(x: u * u * pre.x + 2 * u * f * b.x + f * f * post.x,
+                          y: u * u * pre.y + 2 * u * f * b.y + f * f * post.y))
+        }
+      } else {
+        dense.append(b)
+      }
+    }
+    if closed && !dense.isEmpty { dense.append(dense[0]) }
+    return resampleXy(dense, spacing)
   }
 }

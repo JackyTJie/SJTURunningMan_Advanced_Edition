@@ -45,6 +45,7 @@ import kotlin.random.Random
 
 private const val PREFS = "app_prefs"
 private const val KEY_SKIP_EXISTING = "skip_existing"
+private const val KEY_SMART_FIT = "smart_fit"
 private const val KEY_PACE_MIN_SEC = "pace_min_sec"
 private const val KEY_PACE_MAX_SEC = "pace_max_sec"
 private const val KEY_PLAN_AUTO_ACTIVE = "plan_auto_active"
@@ -127,6 +128,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _skipExisting = MutableStateFlow(true)
     val skipExisting: StateFlow<Boolean> = _skipExisting
+
+    private val _smartFit = MutableStateFlow(false)
+    val smartFit: StateFlow<Boolean> = _smartFit
 
     private val _paceRange = MutableStateFlow(AppConfig.DEFAULT_PACE_MIN_SEC to AppConfig.DEFAULT_PACE_MAX_SEC)
     val paceRange: StateFlow<Pair<Int, Int>> = _paceRange
@@ -260,6 +264,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun restorePrefs() {
         val store = prefs()
         _skipExisting.value = store.getBoolean(KEY_SKIP_EXISTING, true)
+        _smartFit.value = store.getBoolean(KEY_SMART_FIT, false)
         val rawMin = store.getInt(KEY_PACE_MIN_SEC, AppConfig.DEFAULT_PACE_MIN_SEC)
             .coerceIn(AppConfig.MIN_PACE_SEC, AppConfig.MAX_PACE_SEC)
         val rawMax = store.getInt(KEY_PACE_MAX_SEC, AppConfig.DEFAULT_PACE_MAX_SEC)
@@ -278,6 +283,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSkipExisting(value: Boolean) {
         _skipExisting.value = value
         prefs().edit().putBoolean(KEY_SKIP_EXISTING, value).apply()
+    }
+
+    fun setSmartFit(value: Boolean) {
+        _smartFit.value = value
+        prefs().edit().putBoolean(KEY_SMART_FIT, value).apply()
+        refreshPreviewForSelectedRoute()
     }
 
     fun setPaceRange(minSec: Int, maxSec: Int) {
@@ -515,7 +526,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         coordinates = coordinates,
                         userId = uid,
                         targetDistanceM = targetDistanceM,
-                        startTimeMs = startDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                        startTimeMs = startDateTime.atZone(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli(),
                         intervalSeconds = AppConfig.INTERVAL_SECONDS,
                         rules = rules,
                         truncateToTarget = config.routeDecision != RouteDecision.FULL_ROUTE,
@@ -800,7 +811,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun currentRouteCoordinates(): List<LngLat> {
         val route = _selectedRoute.value ?: return emptyList()
-        return if (route.isDefault) {
+        val raw = if (route.isDefault) {
             GpsUtil.readCoordinates(getApplication())
         } else {
             val file = File(route.filePath)
@@ -811,6 +822,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 GpsUtil.readCoordinates(getApplication())
             }
         }
+        return if (_smartFit.value) DataGenerator.smartFit(raw, 6.0) else raw
     }
 
     /** 记录落在排好的日期上，并加入 ±10 分钟 / ±30 秒随机波动。 */

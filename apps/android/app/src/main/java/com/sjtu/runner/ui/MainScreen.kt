@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -149,6 +150,7 @@ fun MainScreen(
     val semester by viewModel.semester.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val skipExisting by viewModel.skipExisting.collectAsStateWithLifecycle()
+    val smartFit by viewModel.smartFit.collectAsStateWithLifecycle()
     val paceRange by viewModel.paceRange.collectAsStateWithLifecycle()
     val autoPlanApplied by viewModel.autoPlanApplied.collectAsStateWithLifecycle()
     val goRunActive by viewModel.goRunActive.collectAsStateWithLifecycle()
@@ -396,6 +398,8 @@ fun MainScreen(
                                 preview = preview,
                                 previewHeight = previewHeight,
                                 running = running,
+                                smartFit = smartFit,
+                                onSmartFitChange = { viewModel.setSmartFit(it) },
                                 onNavigateToRouteDesign = onNavigateToRouteDesign,
                                 onSelectRoute = { route -> viewModel.selectRoute(route) },
                                 onPreviewRoute = { viewModel.previewRoute() },
@@ -609,6 +613,8 @@ private fun RouteCard(
     preview: RoutePreview?,
     previewHeight: Dp,
     running: Boolean,
+    smartFit: Boolean,
+    onSmartFitChange: (Boolean) -> Unit,
     onNavigateToRouteDesign: () -> Unit,
     onSelectRoute: (RouteInfo) -> Unit,
     onPreviewRoute: () -> Unit,
@@ -670,6 +676,26 @@ private fun RouteCard(
             if (jumps > 0) {
                 StatusPill(text = "$jumps 处跳段", color = MaterialTheme.colorScheme.error)
             }
+        }
+
+        SectionDivider()
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !running) { onSmartFitChange(!smartFit) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("智能几何拟合补点", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "自动识别操场椭圆跑道或道路转弯，本地圆角化并均匀补点。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(checked = smartFit, onCheckedChange = onSmartFitChange, enabled = !running)
         }
 
         SectionDivider()
@@ -1134,23 +1160,18 @@ private fun GoRunTabContent(
     SectionCard(
         elevated = true,
         icon = Icons.AutoMirrored.Filled.DirectionsRun,
-        title = "交我办 · 去跑步",
-        supporting = "独立实时跟跑页面，仿照交我办校园跑布局"
+        title = "去跑步",
+        supporting = "实时 GPS 记录，结束后可上传或存为路线"
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "• 仅在点击进入去跑步时按需申请前台定位权限，退出后立即停止定位采集。",
+                "• 达标要求：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km".format(AppConfig.MIN_DISTANCE_KM),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "• 达标参考：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km；跑步中支持暂停、继续与长按结束。".format(AppConfig.MIN_DISTANCE_KM),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "• 跑完结算页可自由决定：是否上传本次实际轨迹记录（%s），以及是否转为 BD09 固定路线保存。".format(
-                    if (loggedIn) "当前已登录" else "可先跑完再登录"
+                "• 仅在跟跑时使用前台定位；支持暂停、继续与长按结束，结束后可选择上传（%s）或保存为路线".format(
+                    if (loggedIn) "已登录" else "可先跑完再登录"
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

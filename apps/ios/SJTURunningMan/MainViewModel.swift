@@ -9,6 +9,7 @@ import SwiftUI
 import Observation
 
 private let prefsSkipExisting = "skip_existing"
+private let prefsSmartFit = "smart_fit"
 private let prefsPaceMinSec = "pace_min_sec"
 private let prefsPaceMaxSec = "pace_max_sec"
 private let prefsPlanAutoActive = "plan_auto_active"
@@ -55,6 +56,7 @@ final class MainViewModel {
     var semester = SemesterView(weeks: placeholderWeeks(todayCST()))
     var notice: Notice?
     var skipExisting = true
+    var smartFit = false
     var paceMinSec = AppConfig.defaultPaceMinSec
     var paceMaxSec = AppConfig.defaultPaceMaxSec
     var autoPlanApplied: AutoPlanApplied?
@@ -176,6 +178,7 @@ final class MainViewModel {
     private func restorePrefs() {
         let store = UserDefaults.standard
         skipExisting = store.object(forKey: prefsSkipExisting) as? Bool ?? true
+        smartFit = store.object(forKey: prefsSmartFit) as? Bool ?? false
         let rawMin = (store.object(forKey: prefsPaceMinSec) as? Int) ?? AppConfig.defaultPaceMinSec
         let rawMax = (store.object(forKey: prefsPaceMaxSec) as? Int) ?? AppConfig.defaultPaceMaxSec
         let lo = min(max(rawMin, AppConfig.minPaceSec), AppConfig.maxPaceSec)
@@ -195,6 +198,12 @@ final class MainViewModel {
     func setSkipExisting(_ value: Bool) {
         skipExisting = value
         UserDefaults.standard.set(value, forKey: prefsSkipExisting)
+    }
+
+    func setSmartFit(_ value: Bool) {
+        smartFit = value
+        UserDefaults.standard.set(value, forKey: prefsSmartFit)
+        refreshPreviewForSelectedRoute()
     }
 
     func setPaceRange(minSec: Int, maxSec: Int) {
@@ -689,20 +698,22 @@ final class MainViewModel {
 
     private func currentRouteCoordinates() -> [Coord] {
         guard let route = selectedRoute else { return [] }
-        return routeManager.getRouteCoordinates(for: route)
+        let raw = routeManager.getRouteCoordinates(for: route)
+        return smartFit ? DataGenerator.smartFit(raw, spacingM: 6.0) : raw
     }
 
     /// 记录落在排好的日期上，并加入 ±10 分钟 / ±30 秒随机波动。
     private func baseStartDateTime(_ config: RunConfig, _ day: Date) -> Date {
         let cst = CST.calendar.dateComponents([.year, .month, .day], from: day)
-        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        var comps = DateComponents()
+        comps.timeZone = CST.calendar.timeZone
         comps.year = cst.year
         comps.month = cst.month
         comps.day = cst.day
         comps.hour = config.hour
         comps.minute = config.minute
         comps.second = config.second
-        let base = Calendar.current.date(from: comps) ?? config.startDate
+        let base = CST.calendar.date(from: comps) ?? config.startDate
         return base
             .addingTimeInterval(TimeInterval(Int.random(in: -10...10) * 60))
             .addingTimeInterval(TimeInterval(Int.random(in: -30...30)))

@@ -134,8 +134,10 @@ object DataGenerator {
         val rng=Noise(seed); val path=Path(raw,rng.range(3.0,8.0))
         val offset=if (closed) rng.range(0.0,path.length) else rng.range(0.0,min(25.0,path.length/4.0))
         val dir=if (closed&&rng.unit()<0.5) -1.0 else 1.0
-        val safeLow = max(1000.0 / rules.spmax + 0.18, 0.5)
-        val safeHigh = min(1000.0 / rules.spmin - 0.18, 5.2)
+        val rawSafeLow = max(1000.0 / rules.spmax + 0.18, 0.5)
+        val rawSafeHigh = min(1000.0 / rules.spmin - 0.18, 5.2)
+        val safeLow = if (rawSafeLow < rawSafeHigh) rawSafeLow else low
+        val safeHigh = if (rawSafeLow < rawSafeHigh) rawSafeHigh else high
         val base: Double
         val drift: Double
         val customEndV: Double?
@@ -243,5 +245,152 @@ object DataGenerator {
         return RunOutcome(payload,actual,duration,samples.size,tracks.size,gaps.maxOrNull()?:0.0,
             gaps.count {it>JUMP_THRESHOLD_M},distance(coords.first(),coords.last()),
             samples.map {TrackSample(it.p.first,it.p.second,it.time)},duration/(actual/1000.0)/60.0)
+    }
+
+    /** 本地离线几何智能拟合：识别操场椭圆跑道或道路转弯圆角化并均匀补点，输入输出保持 BD09。 */
+    fun smartFit(points: List<LngLat>, spacingM: Double = 6.0): List<LngLat> {
+        if (points.size < 2) return points
+        val spacing = spacingM.coerceIn(2.0, 20.0)
+        val origin = points.first()
+        val sy = 6_371_000.0 * PI / 180.0
+        val sx = sy * max(cos(origin.second * PI / 180.0), 1e-6)
+        val xy = points.map { XY((it.first - origin.first) * sx, (it.second - origin.second) * sy) }
+        val fitted = tryFitStadiumXy(xy, spacing) ?: fitRoadCornersXy(xy, spacing)
+        return fitted.map { (origin.first + it.x / sx) to (origin.second + it.y / sy) }
+    }
+
+    private fun resampleXy(pts: List<XY>, spacing: Double): List<XY> {
+        if (pts.size < 2) return pts
+        val out = mutableListOf(pts.first())
+        var acc = 0.0
+        for (i in 0 until pts.size - 1) {
+            var curA = pts[i]
+            val b = pts[i + 1]
+            val d = curA.distance(b)
+            if (d < 1e-6) continue
+            var rem = d
+            while (acc + rem >= spacing) {
+                val need = spacing - acc
+                val f = need / rem
+                val next = curA.mix(b, f)
+                out.add(next)
+                curA = next
+                rem -= need
+                acc = 0.0
+            }
+            acc += rem
+        }
+        val tail = pts.last()
+        if (tail.distance(out.last()) > 0.5) out.add(tail)
+        return out
+    }
+
+    private fun tryFitStadiumXy(xy: List<XY>, spacing: Double): List<XY>? {
+        if (xy.size < 6) return null
+        val raw = xy.toMutableList()
+        val closeDist = raw.first().distance(raw.last())
+        if (closeDist > 35.0) return null
+        if (closeDist < 2.0 && raw.size > 3) raw.removeAt(raw.lastIndex)
+        val n = raw.size
+        var perim = 0.0
+        var area2 = 0.0
+        for (i in 0 until n) {
+            val a = raw[i]; val b = raw[(i + 1) % n]
+            perim += a.distance(b)
+            area2 += a.x * b.y - b.x * a.y
+        }
+        if (perim !in 240.0..620.0) return null
+        val ccw = area2 >= 0.0
+        val loopPts = raw + raw.first()
+        val uniform = resampleXy(loopPts, 4.0).toMutableList()
+        if (uniform.size > 2) uniform.removeAt(uniform.lastIndex)
+        val uLen = uniform.size.toDouble()
+        val mx = uniform.sumOf { it.x } / uLen
+        val my = uniform.sumOf { it.y } / uLen
+        var cxx = 0.0; var cxy = 0.0; var cyy = 0.0
+        for (p in uniform) {
+            val dx = p.x - mx; val dy = p.y - my
+            cxx += dx * dx; cxy += dx * dy; cyy += dy * dy
+        }
+        val theta = 0.5 * atan2(2.0 * cxy, cxx - cyy)
+        val ux = cos(theta); val uy = sin(theta)
+        val vx = -uy; val vy = ux
+        var uMin = Double.POSITIVE_INFINITY; var uMax = Double.NEGATIVE_INFINITY
+        var vMin = Double.POSITIVE_INFINITY; var vMax = Double.NEGATIVE_INFINITY
+        val uv = raw.map { p ->
+            val dx = p.x - mx; val dy = p.y - my
+            val pu = dx * ux + dy * uy; val pv = dx * vx + dy * vy
+            if (pu < uMin) uMin = pu; if (pu > uMax) uMax = pu
+            if (pv < vMin) vMin = pv; if (pv > vMax) vMax = pv
+            XY(pu, pv)
+        }
+        val uCenter = (uMin + uMax) * 0.5
+        val vCenter = (vMin + vMax) * 0.5
+        var r = (vMax - vMin) * 0.5
+        val h = max(0.0, (uMax - uMin) - (vMax - vMin)) * 0.5
+        if (r !in 22.0..62.0 || h !in 12.0..85.0) return null
+        fun signedDist(p: XY, radius: Double): Double {
+            val lu = p.x - uCenter; val lv = p.y - vCenter
+            return if (abs(lu) <= h) abs(lv) - radius else hypot(abs(lu) - h, lv) - radius
+        }
+        r = max(15.0, r + uv.sumOf { signedDist(it, r) } / uv.size)
+        val rmse = sqrt(uv.sumOf { val e = signedDist(it, r); e * e } / uv.size)
+        val stadiumPerim = 4.0 * h + 2.0 * PI * r
+        if (rmse > 11.5 || abs(stadiumPerim - perim) / stadiumPerim > 0.22) return null
+        val cx = mx + uCenter * ux + vCenter * vx
+        val cy = my + uCenter * uy + vCenter * vy
+        fun localToWorld(lu: Double, lv: Double) = XY(cx + lu * ux + lv * vx, cy + lu * uy + lv * vy)
+        val arcLen = PI * r
+        val seg1 = 2.0 * h; val seg2 = 2.0 * h + arcLen; val seg3 = 4.0 * h + arcLen
+        fun stadiumAt(s: Double): XY {
+            val w = ((s % stadiumPerim) + stadiumPerim) % stadiumPerim
+            return when {
+                w < seg1 -> localToWorld(-h + w, -r)
+                w < seg2 -> { val a = -PI * 0.5 + (w - seg1) / r; localToWorld(h + r * cos(a), r * sin(a)) }
+                w < seg3 -> localToWorld(h - (w - seg2), r)
+                else -> { val a = PI * 0.5 + (w - seg3) / r; localToWorld(-h + r * cos(a), r * sin(a)) }
+            }
+        }
+        val count = max(24, round(stadiumPerim / spacing).toInt())
+        var bestS = 0.0; var bestD = Double.POSITIVE_INFINITY
+        for (m in 0 until count * 2) {
+            val cand = stadiumPerim * m / (count * 2)
+            val d = stadiumAt(cand).distance(raw.first())
+            if (d < bestD) { bestD = d; bestS = cand }
+        }
+        return (0..count).map { j ->
+            val delta = stadiumPerim * j / count
+            stadiumAt(if (ccw) bestS + delta else bestS - delta)
+        }
+    }
+
+    private fun fitRoadCornersXy(xy: List<XY>, spacing: Double): List<XY> {
+        val closed = xy.size >= 3 && xy.first().distance(xy.last()) <= 25.0
+        val raw = xy.toMutableList()
+        if (closed && raw.first().distance(raw.last()) < 1.0) raw.removeAt(raw.lastIndex)
+        val n = raw.size
+        val dense = mutableListOf<XY>()
+        for (i in 0 until n) {
+            if (!closed && (i == 0 || i == n - 1)) { dense.add(raw[i]); continue }
+            val a = raw[(i + n - 1) % n]; val b = raw[i]; val c = raw[(i + 1) % n]
+            val ab = a.distance(b); val bc = b.distance(c)
+            if (ab < 0.5 || bc < 0.5) { dense.add(b); continue }
+            val dot = (((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc)).coerceIn(-1.0, 1.0)
+            val turnAngle = acos(dot)
+            if (turnAngle > 10.0 * PI / 180.0 && turnAngle < 155.0 * PI / 180.0) {
+                val targetR = if (turnAngle <= 45.0 * PI / 180.0) 12.0 else 8.0
+                val trim = min(targetR, min(ab * 0.45, bc * 0.45))
+                val pre = b.mix(a, trim / ab); val post = b.mix(c, trim / bc)
+                for (k in 0..10) {
+                    val f = k / 10.0; val u = 1.0 - f
+                    dense.add(XY(u * u * pre.x + 2 * u * f * b.x + f * f * post.x,
+                        u * u * pre.y + 2 * u * f * b.y + f * f * post.y))
+                }
+            } else {
+                dense.add(b)
+            }
+        }
+        if (closed && dense.isNotEmpty()) dense.add(dense.first())
+        return resampleXy(dense, spacing)
     }
 }

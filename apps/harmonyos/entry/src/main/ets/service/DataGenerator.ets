@@ -226,8 +226,10 @@ export class DataGenerator {
         const path = new MotionPath(raw, rng.range(3, 8));
         const offset = closed ? rng.range(0, path.length) : rng.range(0, Math.min(25, path.length / 4));
         const dir = closed && rng.unit() < 0.5 ? -1 : 1;
-        const safeLow = Math.max(1000 / rules.spmax + 0.18, 0.5);
-        const safeHigh = Math.min(1000 / rules.spmin - 0.18, 5.2);
+        const rawSafeLow = Math.max(1000 / rules.spmax + 0.18, 0.5);
+        const rawSafeHigh = Math.min(1000 / rules.spmin - 0.18, 5.2);
+        const safeLow = rawSafeLow < rawSafeHigh ? rawSafeLow : low;
+        const safeHigh = rawSafeLow < rawSafeHigh ? rawSafeHigh : high;
         let base: number;
         let drift: number;
         let customEndV: number = -1;
@@ -427,5 +429,242 @@ export class DataGenerator {
         const payload: PayloadItem = { fravg: 0, id: rules.id, sid: uuidV4(), signpoints: [], spavg: pace, state: '0', tracks: tracks, userId: userId };
         log(LogLevel.INFO, `运动仿真 v2：${samples.length} 点，${tracks.length} 段，有效距离 ${valid.toFixed(2)}m`);
         return new RunOutcome([payload], actual, duration, samples.length, tracks.length, maxGap, jumpCount, DataGenerator.distance(coords[0], coords[coords.length - 1]), output, duration / (actual / 1000) / 60);
+    }
+
+    /** 本地离线几何智能拟合：识别操场椭圆跑道或道路转弯圆角化并均匀补点，输入输出保持 BD09。 */
+    static smartFit(points: GpsPoint[], spacingM: number = 6.0): GpsPoint[] {
+        if (points.length < 2) {
+            return points.slice();
+        }
+        const spacing = DataGenerator.clamp(spacingM, 2.0, 20.0);
+        const origin = points[0];
+        const sy = 6371000 * Math.PI / 180;
+        const sx = sy * Math.max(Math.cos(origin.lat * Math.PI / 180), 1e-6);
+        const xy: XY[] = [];
+        for (let i = 0; i < points.length; i++) {
+            xy.push(new XY((points[i].lon - origin.lon) * sx, (points[i].lat - origin.lat) * sy));
+        }
+        const stadium = DataGenerator.tryFitStadiumXy(xy, spacing);
+        const fitted = stadium !== null ? stadium : DataGenerator.fitRoadCornersXy(xy, spacing);
+        const out: GpsPoint[] = [];
+        for (let i = 0; i < fitted.length; i++) {
+            out.push(new GpsPoint(origin.lon + fitted[i].x / sx, origin.lat + fitted[i].y / sy));
+        }
+        return out;
+    }
+
+    private static resampleXy(pts: XY[], spacing: number): XY[] {
+        if (pts.length < 2) {
+            return pts.slice();
+        }
+        const out: XY[] = [pts[0]];
+        let acc = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+            let curA = pts[i];
+            const b = pts[i + 1];
+            const d = curA.distance(b);
+            if (d < 1e-6) {
+                continue;
+            }
+            let rem = d;
+            while (acc + rem >= spacing) {
+                const need = spacing - acc;
+                const f = need / rem;
+                const next = curA.mix(b, f);
+                out.push(next);
+                curA = next;
+                rem -= need;
+                acc = 0;
+            }
+            acc += rem;
+        }
+        const tail = pts[pts.length - 1];
+        if (tail.distance(out[out.length - 1]) > 0.5) {
+            out.push(tail);
+        }
+        return out;
+    }
+
+    private static tryFitStadiumXy(xy: XY[], spacing: number): XY[] | null {
+        if (xy.length < 6) {
+            return null;
+        }
+        const raw = xy.slice();
+        const closeDist = raw[0].distance(raw[raw.length - 1]);
+        if (closeDist > 35) {
+            return null;
+        }
+        if (closeDist < 2 && raw.length > 3) {
+            raw.pop();
+        }
+        const n = raw.length;
+        let perim = 0;
+        let area2 = 0;
+        for (let i = 0; i < n; i++) {
+            const a = raw[i];
+            const b = raw[(i + 1) % n];
+            perim += a.distance(b);
+            area2 += a.x * b.y - b.x * a.y;
+        }
+        if (perim < 240 || perim > 620) {
+            return null;
+        }
+        const ccw = area2 >= 0;
+        const loopPts = raw.slice();
+        loopPts.push(raw[0]);
+        const uniform = DataGenerator.resampleXy(loopPts, 4.0);
+        if (uniform.length > 2) {
+            uniform.pop();
+        }
+        let mx = 0;
+        let my = 0;
+        for (let i = 0; i < uniform.length; i++) {
+            mx += uniform[i].x;
+            my += uniform[i].y;
+        }
+        mx /= uniform.length;
+        my /= uniform.length;
+        let cxx = 0;
+        let cxy = 0;
+        let cyy = 0;
+        for (let i = 0; i < uniform.length; i++) {
+            const dx = uniform[i].x - mx;
+            const dy = uniform[i].y - my;
+            cxx += dx * dx;
+            cxy += dx * dy;
+            cyy += dy * dy;
+        }
+        const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+        const ux = Math.cos(theta);
+        const uy = Math.sin(theta);
+        const vx = -uy;
+        const vy = ux;
+        let uMin = Number.POSITIVE_INFINITY;
+        let uMax = Number.NEGATIVE_INFINITY;
+        let vMin = Number.POSITIVE_INFINITY;
+        let vMax = Number.NEGATIVE_INFINITY;
+        const uv: XY[] = [];
+        for (let i = 0; i < raw.length; i++) {
+            const dx = raw[i].x - mx;
+            const dy = raw[i].y - my;
+            const pu = dx * ux + dy * uy;
+            const pv = dx * vx + dy * vy;
+            if (pu < uMin) { uMin = pu; }
+            if (pu > uMax) { uMax = pu; }
+            if (pv < vMin) { vMin = pv; }
+            if (pv > vMax) { vMax = pv; }
+            uv.push(new XY(pu, pv));
+        }
+        const uCenter = (uMin + uMax) * 0.5;
+        const vCenter = (vMin + vMax) * 0.5;
+        let r = (vMax - vMin) * 0.5;
+        const h = Math.max(0, (uMax - uMin) - (vMax - vMin)) * 0.5;
+        if (r < 22 || r > 62 || h < 12 || h > 85) {
+            return null;
+        }
+        const signedDist = (p: XY, radius: number): number => {
+            const lu = p.x - uCenter;
+            const lv = p.y - vCenter;
+            return Math.abs(lu) <= h ? Math.abs(lv) - radius : Math.hypot(Math.abs(lu) - h, lv) - radius;
+        };
+        let errSum = 0;
+        for (let i = 0; i < uv.length; i++) {
+            errSum += signedDist(uv[i], r);
+        }
+        r = Math.max(15, r + errSum / uv.length);
+        let sqSum = 0;
+        for (let i = 0; i < uv.length; i++) {
+            const e = signedDist(uv[i], r);
+            sqSum += e * e;
+        }
+        const rmse = Math.sqrt(sqSum / uv.length);
+        const stadiumPerim = 4 * h + 2 * Math.PI * r;
+        if (rmse > 11.5 || Math.abs(stadiumPerim - perim) / stadiumPerim > 0.22) {
+            return null;
+        }
+        const cx = mx + uCenter * ux + vCenter * vx;
+        const cy = my + uCenter * uy + vCenter * vy;
+        const localToWorld = (lu: number, lv: number): XY => new XY(cx + lu * ux + lv * vx, cy + lu * uy + lv * vy);
+        const arcLen = Math.PI * r;
+        const seg1 = 2 * h;
+        const seg2 = 2 * h + arcLen;
+        const seg3 = 4 * h + arcLen;
+        const stadiumAt = (s: number): XY => {
+            const w = ((s % stadiumPerim) + stadiumPerim) % stadiumPerim;
+            if (w < seg1) {
+                return localToWorld(-h + w, -r);
+            }
+            if (w < seg2) {
+                const a = -Math.PI * 0.5 + (w - seg1) / r;
+                return localToWorld(h + r * Math.cos(a), r * Math.sin(a));
+            }
+            if (w < seg3) {
+                return localToWorld(h - (w - seg2), r);
+            }
+            const a = Math.PI * 0.5 + (w - seg3) / r;
+            return localToWorld(-h + r * Math.cos(a), r * Math.sin(a));
+        };
+        const count = Math.max(24, Math.round(stadiumPerim / spacing));
+        let bestS = 0;
+        let bestD = Number.POSITIVE_INFINITY;
+        for (let m = 0; m < count * 2; m++) {
+            const cand = stadiumPerim * m / (count * 2);
+            const d = stadiumAt(cand).distance(raw[0]);
+            if (d < bestD) {
+                bestD = d;
+                bestS = cand;
+            }
+        }
+        const fitted: XY[] = [];
+        for (let j = 0; j <= count; j++) {
+            const delta = stadiumPerim * j / count;
+            fitted.push(stadiumAt(ccw ? bestS + delta : bestS - delta));
+        }
+        return fitted;
+    }
+
+    private static fitRoadCornersXy(xy: XY[], spacing: number): XY[] {
+        const closed = xy.length >= 3 && xy[0].distance(xy[xy.length - 1]) <= 25;
+        const raw = xy.slice();
+        if (closed && raw[0].distance(raw[raw.length - 1]) < 1) {
+            raw.pop();
+        }
+        const n = raw.length;
+        const dense: XY[] = [];
+        for (let i = 0; i < n; i++) {
+            if (!closed && (i === 0 || i === n - 1)) {
+                dense.push(raw[i]);
+                continue;
+            }
+            const a = raw[(i + n - 1) % n];
+            const b = raw[i];
+            const c = raw[(i + 1) % n];
+            const ab = a.distance(b);
+            const bc = b.distance(c);
+            if (ab < 0.5 || bc < 0.5) {
+                dense.push(b);
+                continue;
+            }
+            const dot = DataGenerator.clamp(((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (ab * bc), -1, 1);
+            const turnAngle = Math.acos(dot);
+            if (turnAngle > 10 * Math.PI / 180 && turnAngle < 155 * Math.PI / 180) {
+                const targetR = turnAngle <= 45 * Math.PI / 180 ? 12 : 8;
+                const trim = Math.min(targetR, ab * 0.45, bc * 0.45);
+                const pre = b.mix(a, trim / ab);
+                const post = b.mix(c, trim / bc);
+                for (let k = 0; k <= 10; k++) {
+                    const f = k / 10;
+                    const u = 1 - f;
+                    dense.push(new XY(u * u * pre.x + 2 * u * f * b.x + f * f * post.x,
+                        u * u * pre.y + 2 * u * f * b.y + f * f * post.y));
+                }
+            } else {
+                dense.push(b);
+            }
+        }
+        if (closed && dense.length > 0) {
+            dense.push(dense[0]);
+        }
+        return DataGenerator.resampleXy(dense, spacing);
     }
 }
