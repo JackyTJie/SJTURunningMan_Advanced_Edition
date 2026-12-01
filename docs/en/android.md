@@ -11,8 +11,9 @@ Version **`4.5.0`** (`versionName` in `apps/android/app/build.gradle.kts`, `vers
 - [3. Parameters](#3-parameters)
 - [4. Semester data](#4-semester-data)
 - [5. Uploading](#5-uploading)
-- [6. Custom routes](#6-custom-routes)
-- [7. Permissions](#7-permissions)
+- [6. Go Run (Live GPS)](#6-go-run-live-gps)
+- [7. Custom routes](#7-custom-routes)
+- [8. Permissions](#8-permissions)
 
 ## 1. Install
 
@@ -60,7 +61,17 @@ The main screen has four tabs — **Run console / Route manager / Task log / Abo
 
 The log panel prints generation and upload progress per record, with a few seconds between records.
 
-## 6. Custom routes
+## 6. Go Run (Live GPS)
+
+Bottom navigation provides four tabs — **Run / Routes / Logs / Go Run** (with **About** accessible from the top-right `i` icon). Switch to the **Go Run** tab and tap **"开始去跑步"** to start an outdoor run (mobile clients only; desktop stays unchanged):
+
+1. **On-demand foreground location**: location permission is requested only when you tap **开始去跑步** (no background location permission).
+2. **Live running dashboard**: after a 3-2-1 countdown, displays a live map (mainland-accessible AutoNavi GCJ02 tiles with automatic OpenStreetMap fallback; WGS84 converted to GCJ02), distance & 1.20 km goal progress, live pace, active timer, estimated steps & calories, plus Pause, Resume and a 1.2 s hold-to-finish control.
+3. **Post-run summary**: displays the full route and school-rule check (≥ 1.20 km, pace 3'00"–9'00"/km, jump ≤ 150 m), letting you choose independently:
+   - **Whether to upload this run record** (if not logged in, prompts login and preserves your run on return);
+   - **Whether to save this route as a fixed route** (converted to BD09 and saved to Route manager).
+
+## 7. Custom routes
 
 1. Open the route design page and tap points on the map **in order**.
 2. More points give a better fit. **Order matters, and the start should be close to the finish.**
@@ -70,7 +81,7 @@ The log panel prints generation and upload progress per record, with a few secon
 
 Coordinate format and system differences: [routes.md](./routes.md).
 
-## 7. Permissions
+## 8. Permissions
 
 Declared in `AndroidManifest.xml`:
 
@@ -78,7 +89,7 @@ Declared in `AndroidManifest.xml`:
 | --- | --- |
 | `INTERNET` | Upload to pe.sjtu.edu.cn and check for updates |
 | `ACCESS_NETWORK_STATE` | Network availability checks |
-| `READ_PHONE_STATE` | Device identifier used in request headers |
+| `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Foreground-only location requested on demand when using Go Run (no background location) |
 
 Cleartext traffic is enabled (`usesCleartextTraffic`).
 

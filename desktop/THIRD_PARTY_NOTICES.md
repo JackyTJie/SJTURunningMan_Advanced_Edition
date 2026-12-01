@@ -38,5 +38,6 @@ The full Apache License 2.0 text is included at
 ## Map pages
 
 The locally served preview and planner pages load Leaflet and map tiles from
-third-party providers at runtime (Baidu Maps / OpenStreetMap). Those services
-are not bundled and remain subject to their own terms.
+third-party providers at runtime (AutoNavi / OpenStreetMap via npmmirror,
+BootCDN or unpkg). Those services are not bundled and remain subject to their
+own terms.

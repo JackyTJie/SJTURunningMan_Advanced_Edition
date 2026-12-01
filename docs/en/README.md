@@ -42,7 +42,7 @@ SJTURunningMan_Advanced_Edition/
 ├── Cargo.toml              Desktop Cargo workspace (version lives in desktop/src-tauri/Cargo.toml)
 ├── assets/                 Icons and built-in routes (assets/Routes/)
 ├── build_windows.ps1       Windows packaging script
-├── route_planner.html      Desktop route planner (Baidu by default, OpenStreetMap optional)
+├── route_planner.html      Desktop in-app route planner (AutoNavi by default, OpenStreetMap fallback)
 ├── apps/
 │   ├── android/            Android project (Kotlin / Jetpack Compose)
 │   ├── ios/                iOS project (Swift / SwiftUI)

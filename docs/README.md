@@ -42,7 +42,7 @@ SJTURunningMan_Advanced_Edition/
 ├── Cargo.toml              桌面 Cargo workspace（版本号在 desktop/src-tauri/Cargo.toml）
 ├── assets/                 图标、内置路线（assets/Routes/）
 ├── build_windows.ps1       Windows 打包脚本
-├── route_planner.html      电脑版路线规划器（默认百度，可切 OpenStreetMap）
+├── route_planner.html      电脑版应用内路线规划器（默认高德，可自动降级 OpenStreetMap）
 ├── apps/
 │   ├── android/            安卓工程（Kotlin / Jetpack Compose）
 │   ├── ios/                iOS 工程（Swift / SwiftUI）

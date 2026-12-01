@@ -26,17 +26,16 @@ This is where people get burned:
 | **GCJ02** | Amap / Tencent maps; **the client shifts to this before uploading** |
 | **BD09** | Baidu maps; **this is what route files store** |
 
-All platforms **default to OpenStreetMap for route preview and route design**, with **Baidu Maps kept as an optional fallback** in the planner. Baidu clicks are already BD09; OSM clicks are WGS84 and are converted to BD09 before being stored, so saved/exported routes remain compatible with legacy routes and with the upload pipeline.
+All platforms **default to mainland-accessible AutoNavi (GCJ-02) tiles for route preview and design**, with **automatic fallback to OpenStreetMap (WGS-84)** if AutoNavi tiles fail, and multi-CDN Leaflet loading (`registry.npmmirror.com -> cdn.bootcdn.net -> unpkg.com`). Saved and exported coordinates always use BD09 for full compatibility with existing routes and uploads.
 
-> **Consistent across platforms**: Desktop, Android, iOS, and HarmonyOS default to Leaflet + OpenStreetMap with Baidu Maps as an optional fallback; saved coordinates always use BD09.
+> **Consistent across platforms**: Desktop, Android, iOS, and HarmonyOS use Leaflet + AutoNavi (with automatic OpenStreetMap fallback); saved coordinates always use BD09.
 
 ## Route planner (desktop)
 
-1. Click "Design route" on the Routes page to open the embedded planner over loopback HTTP. Keep the client running to reload it, and reopen from the app after restarting the client.
-2. Click points on the map to trace a route (OpenStreetMap by default, switchable to Baidu Maps as a fallback in the page).
-3. You can **add, remove individual points, or clear all points**.
-4. Click "Download route txt" to get `custom_route.txt`.
-5. Back on the Routes page, click **Import TXT** to import it.
+1. Click **"设计路线" (Design route)** on the Routes page to open the embedded route designer inside an in-app modal (no external browser).
+2. Click points on the map to trace a route (draggable points, AutoNavi by default with OpenStreetMap fallback and dark-mode tile inversion).
+3. You can **undo, remove individual points, or clear all points**.
+4. Enter a route name and click **"保存并添加到路线库"** to save the BD09 route directly into your library and select it automatically (TXT export is also available).
 
 The route is copied into the **`routes/` folder in the OS user data directory** (see [desktop.md](desktop.md)) and survives restarts.
 
