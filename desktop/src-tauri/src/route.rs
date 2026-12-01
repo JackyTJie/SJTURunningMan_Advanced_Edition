@@ -108,14 +108,38 @@ pub fn list(dir: &Path) -> Result<(Vec<Route>, Vec<String>), String> {
     Ok((routes, skipped))
 }
 
-pub fn import(dir: &Path, source: &Path) -> Result<String, String> {
-    let points = read(source)?;
+fn sanitize_route_stem(raw_name: &str) -> Result<String, String> {
+    let trimmed = raw_name.trim();
+    if trimmed.is_empty() {
+        return Err("请填写路线名称".into());
+    }
+    let cleaned: String = trimmed
+        .chars()
+        .map(|ch| match ch {
+            '/' | '\\' | '\0' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let stem = cleaned.trim().trim_matches('.');
+    if stem.is_empty() || stem == "." || stem == ".." || stem.contains("..") {
+        return Err("路线名称无效".into());
+    }
+    Ok(stem.to_owned())
+}
+
+fn write_unique_route(dir: &Path, stem: &str, points: &[Point]) -> Result<String, String> {
+    if points.len() < 2
+        || points.len() > 30_000
+        || points.iter().any(|p| {
+            !p.lon.is_finite() || !p.lat.is_finite() || p.lon.abs() > 180.0 || p.lat.abs() > 90.0
+        })
+        || distance(points) < 1.0
+    {
+        return Err("路线至少需要 2 个不同的有效坐标点，长度不少于 1 m".into());
+    }
     let routes_dir = dir.join("routes");
     fs::create_dir_all(&routes_dir).map_err(|_| "无法创建路线目录")?;
-    let stem = source
-        .file_stem()
-        .and_then(|v| v.to_str())
-        .ok_or("文件名无效")?;
     let mut name = stem.to_owned();
     let mut index = 1;
     while name == "default"
@@ -131,6 +155,20 @@ pub fn import(dir: &Path, source: &Path) -> Result<String, String> {
         .collect::<String>();
     fs::write(routes_dir.join(format!("{name}.txt")), text).map_err(|_| "无法保存路线")?;
     Ok(name)
+}
+
+pub fn import(dir: &Path, source: &Path) -> Result<String, String> {
+    let points = read(source)?;
+    let stem = source
+        .file_stem()
+        .and_then(|v| v.to_str())
+        .ok_or("文件名无效")?;
+    write_unique_route(dir, stem, &points)
+}
+
+pub fn save_named(dir: &Path, raw_name: &str, points: &[Point]) -> Result<String, String> {
+    let stem = sanitize_route_stem(raw_name)?;
+    write_unique_route(dir, &stem, points)
 }
 
 pub fn delete(dir: &Path, route: &Route) -> Result<(), String> {
@@ -552,12 +590,12 @@ mod tests {
         assert!(resample(&points, 6_100.0, 3.0).is_err());
     }
     #[test]
-    fn preview_escapes_titles_and_maps_only_osm() {
+    fn preview_uses_domestic_cdn_and_amap_with_osm_fallback() {
         let points = parse("121,31\n121.1,31").unwrap();
         assert_eq!(jumps(&points), 1);
         let html = preview_html(&points, "<script>");
         assert!(html.contains("&lt;script&gt;"));
-        // 预览页固定 OpenStreetMap，不再加载百度或显示引擎切换 / 状态条。
+        // 预览页不再加载百度或显示引擎切换，默认高德 GCJ-02 并在失败时降级 OSM。
         assert!(!html.contains("api.map.baidu.com"));
         assert!(!html.contains("BMap"));
         assert!(!html.contains("id=\"provider\""));
@@ -566,7 +604,10 @@ mod tests {
         assert!(html.contains("L.map('map')"));
         assert!(html.contains("gcj02ToWgs84"));
         assert!(html.contains(">150"));
-        assert!(html.contains("https://unpkg.com/leaflet"));
+        assert!(html.contains("https://registry.npmmirror.com/leaflet/1.9.4"));
+        assert!(html.contains("https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4"));
+        assert!(html.contains("https://unpkg.com/leaflet@1.9.4"));
+        assert!(html.contains("webrd0{s}.is.autonavi.com"));
         assert!(html.contains("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
         assert!(html.contains("strict-origin-when-cross-origin"));
         assert!(!html.contains("https://{s}.tile.openstreetmap.org"));
@@ -574,15 +615,44 @@ mod tests {
     }
 
     #[test]
-    fn planner_uses_osm_only() {
+    fn planner_uses_domestic_cdn_and_amap_with_osm_fallback() {
         let html = include_str!("../../../route_planner.html");
         assert!(!html.contains("api.map.baidu.com"));
         assert!(!html.contains("BMap"));
         assert!(!html.contains("value=\"baidu\""));
         assert!(!html.contains("overpass-api.de"));
+        assert!(html.contains("registry.npmmirror.com/leaflet/1.9.4"));
+        assert!(html.contains("cdn.bootcdn.net/ajax/libs/leaflet/1.9.4"));
+        assert!(html.contains("unpkg.com/leaflet@1.9.4"));
+        assert!(html.contains("webrd0{s}.is.autonavi.com"));
+        assert!(html.contains("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
+        assert!(html.contains("bd09ToGcj02"));
+        assert!(html.contains("gcj02ToBd09"));
         assert!(html.contains("wgs84ToBd09"));
         assert!(html.contains("bd09ToWgs84"));
-        assert!(html.contains("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
+    }
+
+    #[test]
+    fn save_named_sanitizes_names_and_handles_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let points = parse(DEFAULT_ROUTE).unwrap();
+        assert!(save_named(dir.path(), "   ", &points).is_err());
+        assert!(save_named(dir.path(), "..", &points).is_err());
+        assert_eq!(
+            save_named(dir.path(), "东操场/夜跑", &points).unwrap(),
+            "东操场_夜跑"
+        );
+        assert_eq!(
+            save_named(dir.path(), "东操场/夜跑", &points).unwrap(),
+            "东操场_夜跑_1"
+        );
+        assert_eq!(
+            save_named(dir.path(), "default", &points).unwrap(),
+            "default_1"
+        );
+        let (routes, skipped) = list(dir.path()).unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(routes.len(), 5);
     }
 
     #[test]

@@ -210,7 +210,7 @@ export function RoutePreviewCard({
           </md-outlined-button>
           {mode === 'routes' && onPlanner ? (
             <md-text-button onClick={onPlanner} disabled={busy}>
-              <md-icon slot="icon" aria-hidden="true">open_in_new</md-icon>
+              <md-icon slot="icon" aria-hidden="true">edit_location_alt</md-icon>
               设计路线
             </md-text-button>
           ) : null}

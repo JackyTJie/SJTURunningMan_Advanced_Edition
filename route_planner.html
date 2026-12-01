@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>SJTU 路线规划器</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script>try{parent.postMessage({type:'sjturm-map-ready'},'*')}catch(_){}</script>
   <style>
     :root {
       --md-primary: #2b5ea7;
@@ -24,7 +24,7 @@
       --md-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
     }
     @media (prefers-color-scheme: dark) {
-      :root {
+      html:not([data-theme='light']) {
         --md-primary: #aac7ff;
         --md-on-primary: #002f65;
         --md-primary-container: #01458e;
@@ -40,10 +40,32 @@
         --md-on-error-container: #ffdad6;
         --md-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
       }
-      .leaflet-tile-pane {
-        filter: brightness(0.84) contrast(1.06) saturate(0.85);
+      html:not([data-theme='light']) .leaflet-tile-pane {
+        filter: grayscale(1) invert(1) brightness(.9) contrast(.92);
       }
     }
+    html[data-theme='dark'] {
+      --md-primary: #aac7ff;
+      --md-on-primary: #002f65;
+      --md-primary-container: #01458e;
+      --md-on-primary-container: #d7e3ff;
+      --md-surface: #1a1b1f;
+      --md-on-surface: #e3e2e6;
+      --md-on-surface-variant: #c4c6d0;
+      --md-surface-container-low: #1f1f23;
+      --md-surface-container: #242529;
+      --md-outline-variant: #44474e;
+      --md-error: #ffb4ab;
+      --md-error-container: #93000a;
+      --md-on-error-container: #ffdad6;
+      --md-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+    }
+    html[data-theme='dark'] .leaflet-tile-pane {
+      filter: grayscale(1) invert(1) brightness(.9) contrast(.92);
+    }
+    html[data-theme='dark'] .leaflet-control-attribution { background: rgba(28, 28, 32, .8) !important; color: #cac4d0; }
+    html[data-theme='dark'] .leaflet-control-attribution a { color: #cac4d0; }
+    html[data-theme='dark'] .leaflet-bar a { background: #27282e; color: #e6e1e9; border-bottom-color: #3a3b40; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map { width: 100%; height: 100%; overflow: hidden; }
     body {
@@ -167,6 +189,20 @@
       grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
+    .name-input {
+      width: 100%;
+      height: 38px;
+      border-radius: 12px;
+      border: 1px solid var(--md-outline-variant);
+      background: var(--md-surface-container-low);
+      color: var(--md-on-surface);
+      padding: 0 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    .name-input:focus {
+      border-color: var(--md-primary);
+    }
     .btn {
       height: 36px;
       border-radius: 9999px;
@@ -263,8 +299,10 @@
 
     <div class="panel-body">
       <p class="hint">
-        在 OpenStreetMap 上依次点选关键路径点（支持拖动微调），导出 BD09 路线文件后回到软件「路线管理」导入；平滑拟合补点可在软件内开启。
+        在地图上依次点击添加路径点（可拖动微调），输入路线名称后直接保存到软件路线库；也支持导出 BD09 文本备份。
       </p>
+
+      <input class="name-input" id="routeNameInput" type="text" maxlength="48" placeholder="输入自定义路线名称（如：东操场夜跑）" />
 
       <div class="stats">
         <div class="stat-card">
@@ -280,10 +318,11 @@
       <div class="actions">
         <button class="btn" id="undoBtn" type="button" disabled>撤销上一点</button>
         <button class="btn btn-danger" id="clearBtn" type="button" disabled>清空全部</button>
-        <button class="btn btn-primary" id="exportBtn" type="button" disabled>导出路线 TXT</button>
+        <button class="btn btn-primary" id="saveBtn" type="button" disabled>保存并添加到路线库</button>
+        <button class="btn" id="exportBtn" type="button" disabled style="grid-column: 1 / -1;">导出 BD09 TXT</button>
       </div>
 
-      <div class="status" id="status">点击地图添加第一个路径点。</div>
+      <div class="status" id="status">正在加载高德地图底图…</div>
 
       <div class="list" id="pointList">
         <div class="empty">暂无路径点</div>
@@ -291,8 +330,15 @@
     </div>
   </aside>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+    }
+    window.addEventListener('message', (event) => {
+      if (event.source === parent && event.data?.type === 'sjturm-map-theme') {
+        applyTheme(event.data.theme);
+      }
+    });
     const PI = Math.PI;
     const X_PI = PI * 3000.0 / 180.0;
     const A = 6378245.0;
@@ -366,12 +412,62 @@
       return sum;
     }
 
-    const map = L.map('map', { zoomControl: false }).setView([31.0265, 121.4368], 16);
-    L.control.zoom({ position: 'topright' }).addTo(map);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    let map = null;
+    let tileMode = 'gcj02';
+    let activeTileLayer = null;
+    let osmFallbackTried = false;
+    let leafletPromise = null;
+
+    function bd09ToMapCoord(lon, lat) {
+      return tileMode === 'gcj02' ? bd09ToGcj02(lon, lat) : bd09ToWgs84(lon, lat);
+    }
+    function mapCoordToBd09(lon, lat) {
+      return tileMode === 'gcj02' ? gcj02ToBd09(lon, lat) : wgs84ToBd09(lon, lat);
+    }
+
+    function loadLeafletFromSource(cssUrl, jsUrl) {
+      return new Promise((resolve, reject) => {
+        let done = false;
+        const timer = setTimeout(() => {
+          if (!done) { done = true; reject(new Error('Leaflet timeout')); }
+        }, 4500);
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = cssUrl;
+        document.head.appendChild(css);
+        const script = document.createElement('script');
+        script.src = jsUrl;
+        script.onload = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          window.L ? resolve() : reject(new Error('Leaflet'));
+        };
+        script.onerror = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          reject(new Error('Leaflet'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+
+    function loadLeaflet() {
+      if (window.L) return Promise.resolve();
+      if (leafletPromise) return leafletPromise;
+      const sources = [
+        ['https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.css', 'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.js'],
+        ['https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css', 'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js'],
+        ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'],
+      ];
+      let chain = Promise.reject(new Error('init'));
+      sources.forEach(([cssUrl, jsUrl]) => {
+        chain = chain.catch(() => (window.L ? Promise.resolve() : loadLeafletFromSource(cssUrl, jsUrl)));
+      });
+      leafletPromise = chain.catch((err) => { leafletPromise = null; throw err; });
+      return leafletPromise;
+    }
 
     const points = [];
     const markers = [];
@@ -384,9 +480,12 @@
     const distanceKmEl = document.getElementById('distanceKm');
     const statusEl = document.getElementById('status');
     const listEl = document.getElementById('pointList');
+    const routeNameInput = document.getElementById('routeNameInput');
     const undoBtn = document.getElementById('undoBtn');
     const clearBtn = document.getElementById('clearBtn');
+    const saveBtn = document.getElementById('saveBtn');
     const exportBtn = document.getElementById('exportBtn');
+    const inEmbeddedFrame = window.parent && window.parent !== window;
 
     toggleBtn.addEventListener('click', () => {
       const collapsed = panel.classList.toggle('collapsed');
@@ -404,38 +503,40 @@
     }
 
     function render() {
-      markers.forEach((m) => map.removeLayer(m));
-      markers.length = 0;
-      if (polyline) {
-        map.removeLayer(polyline);
-        polyline = null;
-      }
+      if (map) {
+        markers.forEach((m) => map.removeLayer(m));
+        markers.length = 0;
+        if (polyline) {
+          map.removeLayer(polyline);
+          polyline = null;
+        }
 
-      const latlngs = points.map((p) => {
-        const w = bd09ToWgs84(p.lon, p.lat);
-        return [w.lat, w.lon];
-      });
-
-      if (latlngs.length >= 2) {
-        polyline = L.polyline(latlngs, {
-          color: '#2b5ea7',
-          weight: 4,
-          opacity: 0.9,
-        }).addTo(map);
-      }
-
-      latlngs.forEach((ll, idx) => {
-        const m = L.marker(ll, {
-          draggable: true,
-          icon: markerIcon(idx, latlngs.length),
-        }).addTo(map);
-        m.on('dragend', (ev) => {
-          const pos = ev.target.getLatLng();
-          points[idx] = wgs84ToBd09(pos.lng, pos.lat);
-          render();
+        const latlngs = points.map((p) => {
+          const w = bd09ToMapCoord(p.lon, p.lat);
+          return [w.lat, w.lon];
         });
-        markers.push(m);
-      });
+
+        if (latlngs.length >= 2) {
+          polyline = L.polyline(latlngs, {
+            color: '#2b5ea7',
+            weight: 4,
+            opacity: 0.9,
+          }).addTo(map);
+        }
+
+        latlngs.forEach((ll, idx) => {
+          const m = L.marker(ll, {
+            draggable: true,
+            icon: markerIcon(idx, latlngs.length),
+          }).addTo(map);
+          m.on('dragend', (ev) => {
+            const pos = ev.target.getLatLng();
+            points[idx] = mapCoordToBd09(pos.lng, pos.lat);
+            render();
+          });
+          markers.push(m);
+        });
+      }
 
       const distKm = totalDistance(points) / 1000;
       pointCountEl.textContent = String(points.length);
@@ -444,15 +545,16 @@
 
       undoBtn.disabled = points.length === 0;
       clearBtn.disabled = points.length === 0;
+      saveBtn.disabled = points.length < 2;
       exportBtn.disabled = points.length < 2;
 
       if (points.length === 0) {
         statusEl.textContent = '点击地图添加第一个路径点。';
         listEl.innerHTML = '<div class="empty">暂无路径点</div>';
       } else if (points.length === 1) {
-        statusEl.textContent = '已选 1 个点，至少需要 2 个点才能导出。';
+        statusEl.textContent = '已选 1 个点，至少需要 2 个点才能保存。';
       } else {
-        statusEl.textContent = `已选 ${points.length} 个点，全长 ${distKm.toFixed(2)} km，可直接导出。`;
+        statusEl.textContent = `已选 ${points.length} 个点，全长 ${distKm.toFixed(2)} km，填写名称即可保存。`;
       }
 
       if (points.length > 0) {
@@ -473,11 +575,6 @@
       }
     });
 
-    map.on('click', (ev) => {
-      points.push(wgs84ToBd09(ev.latlng.lng, ev.latlng.lat));
-      render();
-    });
-
     undoBtn.addEventListener('click', () => {
       points.pop();
       render();
@@ -488,19 +585,102 @@
       render();
     });
 
+    saveBtn.addEventListener('click', () => {
+      if (points.length < 2) return;
+      const name = routeNameInput.value.trim();
+      if (!name) {
+        statusEl.textContent = '请先填写自定义路线名称。';
+        routeNameInput.focus();
+        return;
+      }
+      if (inEmbeddedFrame) {
+        parent.postMessage({ type: 'sjturm-planner-save', name, points: points.slice() }, '*');
+        statusEl.textContent = `正在保存路线「${name}」…`;
+      } else {
+        exportBtn.click();
+      }
+    });
+
     exportBtn.addEventListener('click', () => {
       if (points.length < 2) return;
+      const name = routeNameInput.value.trim() || 'custom_route';
+      const safeName = name.replace(/[\\/:*?"<>|]+/g, '_');
       const text = points.map((p) => `${p.lon.toFixed(14)},${p.lat.toFixed(14)}`).join('\n') + '\n';
       const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'custom_route.txt';
+      a.download = `${safeName}.txt`;
       a.click();
       URL.revokeObjectURL(url);
-      statusEl.textContent = `已导出 ${points.length} 个坐标点（custom_route.txt）。`;
+      statusEl.textContent = `已导出 ${points.length} 个坐标点（${safeName}.txt）。`;
     });
 
+    function attachTileLayer(mode) {
+      if (activeTileLayer) {
+        map.removeLayer(activeTileLayer);
+        activeTileLayer = null;
+      }
+      tileMode = mode;
+      const tiles = mode === 'gcj02'
+        ? L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+            subdomains: '1234',
+            maxZoom: 18,
+            attribution: '&copy; 高德地图',
+          })
+        : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          });
+      const tileStates = new Map();
+      let timer = null;
+      function checkTiles() {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const view = map.getContainer().getBoundingClientRect();
+          const visible = Array.from(tileStates).filter(([img]) => {
+            const r = img.getBoundingClientRect();
+            return img.isConnected && r.right > view.left && r.left < view.right && r.bottom > view.top && r.top < view.bottom;
+          });
+          if (visible.length && visible.every(([, s]) => s === 'failed')) {
+            if (mode === 'gcj02' && !osmFallbackTried) {
+              osmFallbackTried = true;
+              statusEl.textContent = '国内底图暂不可用，切换 OpenStreetMap…';
+              attachTileLayer('wgs84');
+              render();
+            } else {
+              statusEl.textContent = '底图加载失败，请检查网络连接。';
+            }
+          }
+        }, 700);
+      }
+      tiles.on('tileloadstart', (e) => { tileStates.set(e.tile, 'loading'); });
+      tiles.on('tileerror', (e) => { tileStates.set(e.tile, 'failed'); checkTiles(); });
+      tiles.on('tileload', (e) => { if (tileStates.get(e.tile) !== 'failed') tileStates.set(e.tile, 'loaded'); checkTiles(); });
+      tiles.on('tileunload', (e) => { tileStates.delete(e.tile); });
+      tiles.addTo(map);
+      activeTileLayer = tiles;
+    }
+
+    loadLeaflet().then(() => {
+      const center = bd09ToMapCoord(121.4429, 31.0315);
+      map = L.map('map', { zoomControl: false }).setView([center.lat, center.lon], 16);
+      L.control.zoom({ position: 'topright' }).addTo(map);
+      attachTileLayer('gcj02');
+      map.on('click', (ev) => {
+        points.push(mapCoordToBd09(ev.latlng.lng, ev.latlng.lat));
+        render();
+      });
+      render();
+      statusEl.textContent = '点击地图添加第一个路径点（默认高德底图）。';
+    }).catch(() => {
+      statusEl.textContent = '地图组件加载失败，请检查网络连接。';
+    });
+
+    if (!inEmbeddedFrame) {
+      saveBtn.textContent = '导出路线 TXT';
+      exportBtn.style.display = 'none';
+    }
     render();
   </script>
 </body>

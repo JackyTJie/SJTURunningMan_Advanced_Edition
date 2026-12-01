@@ -46,10 +46,16 @@ export function RoutesPage({
               <h2 className="card-title">路线列表</h2>
               <p className="card-sub">{routes.length} 条可用路线 · 内置 {builtinCount} 条</p>
             </div>
-            <md-outlined-button onClick={onImport} disabled={busy}>
-              <md-icon slot="icon" aria-hidden="true">upload_file</md-icon>
-              导入
-            </md-outlined-button>
+            <div className="card-actions">
+              <md-filled-tonal-button onClick={onPlanner} disabled={busy}>
+                <md-icon slot="icon" aria-hidden="true">edit_location_alt</md-icon>
+                设计路线
+              </md-filled-tonal-button>
+              <md-outlined-button onClick={onImport} disabled={busy}>
+                <md-icon slot="icon" aria-hidden="true">upload_file</md-icon>
+                导入
+              </md-outlined-button>
+            </div>
           </div>
           <md-list className="route-list" type="button">
             {routes.map((item) => (

@@ -10,6 +10,7 @@ import {
   type CalendarWeek,
   type LoginMode,
   type LoginPreparation,
+  type Point,
   type PreviewMapResult,
   type PreviewRequest,
   type PreviewView,
@@ -23,6 +24,7 @@ import { LoginDialog, type QrStatus } from './dialogs/LoginDialog';
 import { TwoFactorDialog } from './dialogs/TwoFactorDialog';
 import { ConsentDialog } from './dialogs/ConsentDialog';
 import { ConfirmDialog } from './dialogs/ConfirmDialog';
+import { RouteDesignerDialog } from './dialogs/RouteDesignerDialog';
 import {
   LoadingScreen,
   PAGE_META,
@@ -124,6 +126,7 @@ export function App() {
   const clearCelebration = useCallback(() => setCelebration(0), []);
   const [task, setTask] = useState({ busy: false, progress: 0, status: '准备就绪' });
   const [consentOpen, setConsentOpen] = useState(true);
+  const [plannerUrl, setPlannerUrl] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [login, setLogin] = useState<LoginState>(initialLogin);
 
@@ -647,13 +650,35 @@ export function App() {
     setNetworkBusy(true);
     try {
       const result = await backend.openPlanner();
-      notify(result.notice ?? '规划器已打开', 'info');
+      setPlannerUrl(result.url);
     } catch (error) {
       notify(errorMessage(error), 'error');
     } finally {
       setNetworkBusy(false);
     }
   }, [notify]);
+
+  const savePlannedRoute = useCallback(
+    async (name: string, points: Point[]) => {
+      if (task.busy || networkBusy) return;
+      setNetworkBusy(true);
+      try {
+        const result = await backend.savePlannedRoute(name, points);
+        setRoutes(result.routes);
+        setRoute(result.selected);
+        setRouteName(result.selectedName);
+        resetPreview();
+        result.logs.forEach((message) => appendLog(message));
+        setPlannerUrl(null);
+        notify(`已保存并选中路线「${routeDisplayName(result.selectedName)}」`, 'success');
+      } catch (error) {
+        notify(errorMessage(error), 'error');
+      } finally {
+        setNetworkBusy(false);
+      }
+    },
+    [task.busy, networkBusy, appendLog, notify, resetPreview],
+  );
 
   const chooseRoute = useCallback(
     (name: string) => {
@@ -856,7 +881,7 @@ export function App() {
         previewInputs.paceMaxS !== paceMaxS),
   );
   const busy = task.busy || networkBusy || login.loading;
-  const modalOpen = consentOpen || login.open || confirm !== null;
+  const modalOpen = consentOpen || login.open || confirm !== null || plannerUrl !== null;
   const meta = PAGE_META[page];
 
   return (
@@ -1049,6 +1074,15 @@ export function App() {
         </p>
         <p className="dialog-note mono">{confirm?.kind === 'delete' ? confirm.routeName : ''}</p>
       </ConfirmDialog>
+      <RouteDesignerDialog
+        open={plannerUrl !== null}
+        plannerUrl={plannerUrl}
+        saving={networkBusy}
+        onSave={(name, points) => void savePlannedRoute(name, points)}
+        onClose={() => {
+          if (!networkBusy) setPlannerUrl(null);
+        }}
+      />
     </div>
   );
 }

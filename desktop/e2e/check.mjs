@@ -356,5 +356,28 @@ const logText = await page.locator('.log-list').innerText();
 assert.ok(logText.includes('第 1 条上传成功'));
 assert.ok(logText.includes('登录成功'));
 
+// 内置路线设计器：弹窗内嵌 iframe、直接命名并保存路线（不再外部开浏览器）。
+await page.locator('.nav-item').nth(1).click();
+await page.route('http://127.0.0.1:65535/planner', async (route) => {
+  await route.fulfill({
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><html><body>
+      <button id="mock-save" onclick="parent.postMessage({type:'sjturm-planner-save',name:'东操场测试线',points:[{lon:121.442,lat:31.031},{lon:121.443,lat:31.032}]},'*')">保存</button>
+    </body></html>`,
+  });
+});
+await page.locator('md-filled-tonal-button').filter({ hasText: '设计路线' }).click();
+const plannerDialog = page.locator('md-dialog.planner-dialog[open]');
+await expect(plannerDialog).toBeVisible();
+const plannerFrameEl = plannerDialog.locator('iframe.planner-dialog-frame');
+await expect(plannerFrameEl).toHaveAttribute('src', 'http://127.0.0.1:65535/planner');
+await page.frameLocator('iframe.planner-dialog-frame').locator('#mock-save').click();
+await page.waitForTimeout(400);
+assert.equal((await lastCall('save_planned_route')).args.name, '东操场测试线');
+await expect(plannerDialog).toHaveCount(0);
+await expect(page.locator('.route-list-item.is-active')).toContainText('东操场测试线');
+await page.unroute('http://127.0.0.1:65535/planner');
+
 console.log('all functional checks passed');
 await browser.close();

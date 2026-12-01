@@ -431,12 +431,6 @@ pub struct TaskStarted {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MapOpenResult {
-    notice: Option<String>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PreviewMapResult {
     url: String,
     notice: Option<String>,
@@ -660,6 +654,27 @@ pub fn import_route(
 }
 
 #[tauri::command]
+pub fn save_planned_route(
+    state: State<'_, Mutex<AppState>>,
+    name: String,
+    points: Vec<Point>,
+) -> Result<RouteListResult, String> {
+    let mut app = lock(&state)?;
+    if app.busy {
+        return Err("任务运行中不能保存路线".into());
+    }
+    let saved_name = route::save_named(&app.dir, &name, &points)?;
+    let logs = app.reload_routes(&saved_name)?;
+    let selected = app.selected_route()?;
+    Ok(RouteListResult {
+        routes: app.routes.iter().map(RouteView::from).collect(),
+        selected: RouteDetail::from(&selected),
+        selected_name: selected.name.clone(),
+        logs,
+    })
+}
+
+#[tauri::command]
 pub fn delete_route(
     state: State<'_, Mutex<AppState>>,
     name: String,
@@ -735,14 +750,6 @@ fn publish_map_page(state: &mut AppState, name: &str, html: String) -> Result<St
     Ok(url)
 }
 
-fn open_map_page(state: &mut AppState, name: &str, html: String) -> Result<(), String> {
-    let url = publish_map_page(state, name, html)?;
-    if state.map_output.is_none() {
-        webbrowser::open(&url).map_err(|_| "无法打开系统浏览器".to_string())?;
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub fn preview_map(
     state: State<'_, Mutex<AppState>>,
@@ -777,16 +784,14 @@ pub fn preview_map(
 }
 
 #[tauri::command]
-pub fn open_planner(state: State<'_, Mutex<AppState>>) -> Result<MapOpenResult, String> {
+pub fn open_planner(state: State<'_, Mutex<AppState>>) -> Result<PreviewMapResult, String> {
     let mut app = lock(&state)?;
-    open_map_page(
+    let url = publish_map_page(
         &mut app,
         "planner",
         include_str!("../../../route_planner.html").into(),
     )?;
-    Ok(MapOpenResult {
-        notice: Some("规划器已打开：导出 TXT 后通过「导入 TXT」添加".into()),
-    })
+    Ok(PreviewMapResult { url, notice: None })
 }
 
 #[tauri::command]
@@ -1840,8 +1845,8 @@ fn run_smoke(mode: &str, output: PathBuf) {
             )
             .expect("离线预览可生成");
             let html = route::preview_html(&preview.points, &route.name);
-            open_map_page(&mut state, "preview", html).expect("地图服务可启动");
-            open_map_page(
+            publish_map_page(&mut state, "preview", html).expect("地图服务可启动");
+            publish_map_page(
                 &mut state,
                 "planner",
                 include_str!("../../../route_planner.html").into(),
@@ -1953,6 +1958,7 @@ pub fn run() {
             select_route,
             preview_route,
             import_route,
+            save_planned_route,
             delete_route,
             save_settings,
             preview_map,

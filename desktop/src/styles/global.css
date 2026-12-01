@@ -1938,6 +1938,29 @@ md-dialog {
   max-height: min(640px, calc(100% - 48px));
 }
 
+.planner-dialog {
+  width: min(1040px, calc(100vw - 48px));
+  max-width: min(1040px, calc(100vw - 48px));
+  max-height: min(760px, calc(100vh - 48px));
+}
+
+.planner-dialog-body {
+  width: min(992px, calc(100vw - 96px));
+  height: min(580px, calc(100vh - 200px));
+  min-height: 440px;
+  border-radius: var(--md-sys-shape-corner-medium);
+  overflow: hidden;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container);
+}
+
+.planner-dialog-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
 .login-fields {
   display: flex;
   flex-direction: column;
