@@ -296,7 +296,7 @@ export class MainViewModel {
     }
     let raw: GpsPoint[];
     if (route.isDefault) {
-      raw = await this.routeManager.readDefaultRouteCoordinates();
+      raw = await this.routeManager.getRouteCoordinates(route);
     } else {
       const points = GpsUtil.readCoordinatesFromFile(route.filePath);
       if (points.length === 0) {
