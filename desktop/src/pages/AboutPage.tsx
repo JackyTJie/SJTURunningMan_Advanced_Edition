@@ -115,7 +115,7 @@ export function AboutPage({ version, updateStatus, networkBusy, onCheckUpdate, o
               <ul className="about-list">
                 <li>请遵守学校规定，不得将本软件用于伪造运动数据或规避体育锻炼要求。</li>
                 <li>开始任务前先预览实际轨迹，确认距离、起终点与路线连续性。</li>
-                <li>路线预览的内嵌地图使用 OpenStreetMap；规划器在系统浏览器中打开，默认百度、可切 OSM。在线底图需要网络。</li>
+                <li>路线预览与内置路线设计器默认使用高德地图在线底图（海外或不可用时自动切换 OpenStreetMap）；路线管理支持本地离线智能几何拟合补点。</li>
                 <li>导入的路线存于用户数据目录，内置路线不可删除。</li>
               </ul>
             ) : (

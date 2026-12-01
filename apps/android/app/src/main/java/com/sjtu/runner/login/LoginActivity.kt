@@ -96,9 +96,6 @@ class LoginActivity : Activity() {
                     Log.d(TAG, "onPageFinished: $url")
 
                     val cookies = CookieManager.getInstance().getCookie("https://pe.sjtu.edu.cn")
-                    val jaccountCookies = CookieManager.getInstance().getCookie("https://jaccount.sjtu.edu.cn")
-                    Log.d(TAG, "Cookies for pe.sjtu.edu.cn: $cookies")
-                    Log.d(TAG, "Cookies for jaccount.sjtu.edu.cn: $jaccountCookies")
 
                     val isLoginComplete = when {
                         url?.startsWith("https://pe.sjtu.edu.cn/oauth2Login") == true -> true

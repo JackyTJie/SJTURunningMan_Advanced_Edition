@@ -3,7 +3,7 @@ import { MainViewModel, RunConfig } from '../viewmodel/MainViewModel';
 import { RouteConflict, RouteDecision, RoutePreview, TrackSample } from '../viewmodel/TaskModels';
 import { RouteInfo } from '../model/RouteInfo';
 import { SettingCard } from './CommonComponents';
-import { DistanceSlider, MenuDropdown, MenuOption, NumberField, SectionDivider } from './Controls';
+import { DistanceSlider, MenuDropdown, MenuOption, NumberField, PaceRangeSlider, SectionDivider, formatPaceSec } from './Controls';
 import { StatusCard, StatItem } from './StatusCard';
 import { ConsoleLog } from './ConsoleLog';
 import { SemesterProgressCard } from './SemesterViews';
@@ -112,7 +112,7 @@ export struct RunScreen {
     const parsed = parseDate(this.dateText);
     const startDate = parsed !== null ? parsed : yesterday();
     return new RunConfig(this.days, this.distanceKm, this.timeHour, this.timeMinute, this.timeSecond, startDate,
-      undefined);
+      undefined, this.viewModel.paceMinSec, this.viewModel.paceMaxSec);
   }
 
   /** 把自动排计划的「次数 × 单次距离」写回输入控件 */
@@ -173,8 +173,8 @@ export struct RunScreen {
     const result: StatItem[] = [];
     result.push(new StatItem('次数', `${this.days}`));
     result.push(new StatItem('距离', `${this.distanceKm.toFixed(1)} km`));
-    result.push(new StatItem('时间',
-      `${pad(this.timeHour)}:${pad(this.timeMinute)}:${pad(this.timeSecond)}`));
+    result.push(new StatItem('配速',
+      `${formatPaceSec(this.viewModel.paceMinSec)}–${formatPaceSec(this.viewModel.paceMaxSec)}`));
     return result;
   }
 
@@ -585,6 +585,31 @@ export struct RunScreen {
       SectionDivider()
 
       Row({ space: 10 }) {
+        Column({ space: 2 }) {
+          Text('智能几何拟合补点')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+          Text('自动识别操场椭圆跑道或道路转弯，本地圆角化并均匀补点。')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Toggle({ type: ToggleType.Switch, isOn: this.viewModel.smartFit })
+          .selectedColor($r('app.color.brand_primary'))
+          .enabled(!this.viewModel.running)
+          .onChange((isOn: boolean): void => {
+            this.viewModel.setSmartFit(isOn);
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      SectionDivider()
+
+      Row({ space: 10 }) {
         Button('预览路线')
           .fontSize(14)
           .height(40)
@@ -747,6 +772,30 @@ export struct RunScreen {
       promptAction.showToast({ message: '请先登录！', duration: 1500 });
       return;
     }
+    const rem = this.viewModel.remainingKm;
+    const planned = config.days * config.distanceKm;
+    if (rem !== undefined && planned > rem + 1e-6) {
+      const message = rem <= 0
+        ? '本学期已达标，本次上传记录将不计入成绩。是否继续？'
+        : `本次计划 ${planned.toFixed(2)} km，超出本学期剩余缺口 ${rem.toFixed(2)} km；超出部分将不计入成绩（已按时间正序上传，较早日期优先计分）。是否继续？`;
+      AlertDialog.show({
+        title: '超额里程提醒',
+        message: message,
+        autoCancel: true,
+        alignment: DialogAlignment.Center,
+        primaryButton: {
+          value: '取消',
+          action: () => {}
+        },
+        secondaryButton: {
+          value: '继续上传',
+          action: () => {
+            this.viewModel.startUpload(config);
+          }
+        }
+      });
+      return;
+    }
     this.viewModel.startUpload(config);
   }
 
@@ -819,8 +868,6 @@ export struct RunScreen {
                     this.pickDate();
                   }
                 })
-              // 跳过已有记录的日期：与安卓版一致，位于日期之后、目标距离之前
-              this.SkipExistingRow()
               SettingCard({
                 label: '目标距离',
                 symbol: $r('sys.symbol.figure_run'),
@@ -828,6 +875,16 @@ export struct RunScreen {
               }) {
                 this.DistanceSliderBuilder()
               }
+              PaceRangeSlider({
+                paceMinSec: this.viewModel.paceMinSec,
+                paceMaxSec: this.viewModel.paceMaxSec,
+                distanceKm: this.distanceKm,
+                isEnabled: !this.viewModel.running,
+                onPaceRangeChange: (minSec: number, maxSec: number): void => {
+                  this.viewModel.setPaceRange(minSec, maxSec);
+                  this.viewModel.updateConfig(this.buildConfig());
+                }
+              })
             }
             .width('100%')
 

@@ -55,56 +55,97 @@ if(!raw||raw.length<2)emptyEl.style.display='flex';
 function showError(text){errorEl.textContent=text;errorEl.classList.add('show')}
 function clearError(){errorEl.classList.remove('show')}
 let leafletPromise=null;
+let tileMode='gcj02';
+let activeTileLayer=null;
+let osmFallbackTried=false;
+function toTileLatLng(p){
+  if(tileMode==='gcj02')return [p.lat,p.lon];
+  var w=gcj02ToWgs84(p.lon,p.lat);
+  return [w.lat,w.lng];
+}
+function loadLeafletFromSource(cssUrl,jsUrl){
+  return new Promise(function(resolve,reject){
+    var done=false;
+    var timer=setTimeout(function(){if(!done){done=true;reject(new Error('Leaflet timeout'));}},4500);
+    var css=document.createElement('link');css.rel='stylesheet';css.href=cssUrl;document.head.appendChild(css);
+    var script=document.createElement('script');script.src=jsUrl;
+    script.onload=function(){if(done)return;done=true;clearTimeout(timer);window.L?resolve():reject(new Error('Leaflet'));};
+    script.onerror=function(){if(done)return;done=true;clearTimeout(timer);reject(new Error('Leaflet'));};
+    document.head.appendChild(script);
+  });
+}
 function loadLeaflet(){
   if(window.L)return Promise.resolve();
   if(leafletPromise)return leafletPromise;
-  leafletPromise=new Promise(function(resolve,reject){
-    var css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(css);
-    var script=document.createElement('script');script.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload=function(){window.L?resolve():reject(new Error('Leaflet'));};
-    script.onerror=function(){reject(new Error('Leaflet'));};
-    document.head.appendChild(script);
-  }).catch(function(error){leafletPromise=null;throw error;});
+  var sources=[
+    ['https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.css','https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.js'],
+    ['https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css','https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js'],
+    ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js']
+  ];
+  var chain=Promise.reject(new Error('init'));
+  sources.forEach(function(pair){
+    chain=chain.catch(function(){return window.L?Promise.resolve():loadLeafletFromSource(pair[0],pair[1]);});
+  });
+  leafletPromise=chain.catch(function(error){leafletPromise=null;throw error;});
   return leafletPromise;
 }
-function renderOsm(){
+function attachTileLayer(map,mode){
+  if(activeTileLayer){map.removeLayer(activeTileLayer);activeTileLayer=null;}
+  tileMode=mode;
+  var emptyTile='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="256" height="256"%3E%3Crect width="256" height="256" fill="%23e7eee8"/%3E%3C/svg%3E';
+  var tiles=mode==='gcj02'
+    ? L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',{subdomains:'1234',attribution:'© 高德地图',maxZoom:18,errorTileUrl:emptyTile})
+    : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',maxZoom:19,errorTileUrl:emptyTile});
+  // Zooming unloads obsolete tiles. Report only a settled viewport with no usable tiles.
+  var tileStates=new Map(),tileNoticeTimer;
+  function assessTiles(){
+    clearTimeout(tileNoticeTimer);
+    tileNoticeTimer=setTimeout(function(){
+      var view=map.getContainer().getBoundingClientRect();
+      var visible=Array.from(tileStates).filter(function(entry){
+        var rect=entry[0].getBoundingClientRect();
+        return entry[0].isConnected&&rect.right>view.left&&rect.left<view.right&&rect.bottom>view.top&&rect.top<view.bottom;
+      });
+      if(visible.length&&visible.every(function(entry){return entry[1]==='failed';})){
+        if(mode==='gcj02'&&!osmFallbackTried){
+          osmFallbackTried=true;
+          attachTileLayer(map,'wgs84');
+          if(updateRoute)updateRoute(true);
+        }else{
+          showError('底图暂时无法加载，请检查网络；轨迹仍可查看');
+        }
+      }else{
+        clearError();
+      }
+    },600);
+  }
+  tiles.on('tileloadstart',function(e){tileStates.set(e.tile,'loading');});
+  tiles.on('tileerror',function(e){tileStates.set(e.tile,'failed');assessTiles();});
+  tiles.on('tileload',function(e){if(tileStates.get(e.tile)!=='failed')tileStates.set(e.tile,'loaded');assessTiles();});
+  tiles.on('tileunload',function(e){tileStates.delete(e.tile);assessTiles();});
+  tiles.on('load',assessTiles);
+  map.off('moveend zoomend');
+  map.on('moveend zoomend',assessTiles);
+  tiles.addTo(map);
+  activeTileLayer=tiles;
+}
+function renderMap(){
   loadLeaflet().then(function(){
-    if(typeof L==='undefined'){showError('OpenStreetMap 加载失败（网络）');return;}
+    if(typeof L==='undefined'){showError('地图组件加载失败（网络）');return;}
     try{
       var map=L.map('map');
-      var tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',maxZoom:19,errorTileUrl:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="256" height="256"%3E%3Crect width="256" height="256" fill="%23e7eee8"/%3E%3C/svg%3E'});
-      // Zooming unloads obsolete tiles. Report only a settled viewport with no usable tiles.
-      var tileStates=new Map(),tileNoticeTimer;
-      function assessTiles(){
-        clearTimeout(tileNoticeTimer);
-        tileNoticeTimer=setTimeout(function(){
-          var view=map.getContainer().getBoundingClientRect();
-          var visible=Array.from(tileStates).filter(function(entry){
-            var rect=entry[0].getBoundingClientRect();
-            return entry[0].isConnected&&rect.right>view.left&&rect.left<view.right&&rect.bottom>view.top&&rect.top<view.bottom;
-          });
-          if(visible.length&&visible.every(function(entry){return entry[1]==='failed';}))showError('底图暂时无法加载，请检查网络；轨迹仍可查看');
-          else clearError();
-        },600);
-      }
-      tiles.on('tileloadstart',function(e){tileStates.set(e.tile,'loading');});
-      tiles.on('tileerror',function(e){tileStates.set(e.tile,'failed');assessTiles();});
-      tiles.on('tileload',function(e){if(tileStates.get(e.tile)!=='failed')tileStates.set(e.tile,'loaded');assessTiles();});
-      tiles.on('tileunload',function(e){tileStates.delete(e.tile);assessTiles();});
-      tiles.on('load',assessTiles);
-      map.on('moveend zoomend',assessTiles);
-      tiles.addTo(map);
+      attachTileLayer(map,'gcj02');
       var line=L.polyline([],{color:'#168c6c',weight:4}).addTo(map);
       var jumpLayer=L.layerGroup().addTo(map);
       var start=null,end=null,fitted=false, fittedRoute=false;
-      updateRoute=function(){
-        var pts=raw.map(function(p){var w=gcj02ToWgs84(p.lon,p.lat);return [w.lat,w.lng];});
+      updateRoute=function(refit){
+        var pts=raw.map(toTileLatLng);
         emptyEl.style.display=pts.length<2?'flex':'none';
         line.setLatLngs(pts);
         jumpLayer.clearLayers();
         if(pts.length<2)return;
-        if(!fitted || (routeBounds&&!fittedRoute)){
-          var bounds=routeBounds?routeBounds.map(function(p){var w=gcj02ToWgs84(p.lon,p.lat);return [w.lat,w.lng];}):pts;
+        if(refit||!fitted||(routeBounds&&!fittedRoute)){
+          var bounds=routeBounds?routeBounds.map(toTileLatLng):pts;
           // Fit precisely, then restore normal wheel, trackpad and button zoom steps.
           var zoomSnap=map.options.zoomSnap;
           try{map.options.zoomSnap=0;map.fitBounds(bounds,{padding:[38,38],animate:false});}
@@ -119,9 +160,9 @@ function renderOsm(){
         start.setLatLng(pts[0]);end.setLatLng(pts[pts.length-1]);
       };
       updateRoute();
-    }catch(_){showError('OpenStreetMap 初始化失败');}
-  },function(){showError('OpenStreetMap 加载失败（网络）');});
+    }catch(_){showError('地图初始化失败');}
+  },function(){showError('地图组件加载失败（网络）');});
 }
-renderOsm();
+renderMap();
 </script>
 </body></html>

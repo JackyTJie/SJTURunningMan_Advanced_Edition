@@ -38,6 +38,17 @@ struct PreviewInputs {
     date: String,
     time: String,
     route: String,
+    smart_fit: bool,
+    pace_min_s: u32,
+    pace_max_s: u32,
+}
+
+fn prepared_points(points: &[Point], smart_fit: bool) -> Vec<Point> {
+    if smart_fit {
+        route::smart_fit(points, 6.0).0
+    } else {
+        points.to_vec()
+    }
 }
 
 pub struct AppState {
@@ -138,6 +149,9 @@ pub struct SettingsView {
     time: String,
     route: String,
     skip_existing: bool,
+    smart_fit: bool,
+    pace_min_s: u32,
+    pace_max_s: u32,
 }
 
 impl From<&Settings> for SettingsView {
@@ -149,6 +163,9 @@ impl From<&Settings> for SettingsView {
             time: value.time.clone(),
             route: value.route.clone(),
             skip_existing: value.skip_existing,
+            smart_fit: value.smart_fit,
+            pace_min_s: value.pace_min_s,
+            pace_max_s: value.pace_max_s,
         }
     }
 }
@@ -387,6 +404,7 @@ pub struct PlanView {
 pub struct StatsPayload {
     km: String,
     percent: String,
+    remaining_km: Option<f64>,
     weeks: Option<Vec<CalendarWeekView>>,
     run_days: usize,
     plan: Option<PlanView>,
@@ -413,15 +431,17 @@ pub struct TaskStarted {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MapOpenResult {
-    notice: Option<String>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PreviewMapResult {
     url: String,
     notice: Option<String>,
+}
+
+fn default_pace_min() -> u32 {
+    settings::DEFAULT_PACE_MIN_SEC
+}
+
+fn default_pace_max() -> u32 {
+    settings::DEFAULT_PACE_MAX_SEC
 }
 
 #[derive(Deserialize)]
@@ -432,6 +452,12 @@ pub struct PreviewRequest {
     date: String,
     time: String,
     route: String,
+    #[serde(default)]
+    smart_fit: bool,
+    #[serde(default = "default_pace_min")]
+    pace_min_s: u32,
+    #[serde(default = "default_pace_max")]
+    pace_max_s: u32,
 }
 
 impl PreviewRequest {
@@ -442,11 +468,21 @@ impl PreviewRequest {
             date: self.date.clone(),
             time: self.time.clone(),
             route: self.route.clone(),
+            smart_fit: self.smart_fit,
+            pace_min_s: self.pace_min_s,
+            pace_max_s: self.pace_max_s,
         }
     }
 
     fn config(&self) -> Result<RunConfig, String> {
-        RunConfig::parse(&self.runs, &self.distance, &self.date, &self.time)
+        RunConfig::parse_with_pace(
+            &self.runs,
+            &self.distance,
+            &self.date,
+            &self.time,
+            self.pace_min_s,
+            self.pace_max_s,
+        )
     }
 }
 
@@ -459,6 +495,12 @@ pub struct SettingsInput {
     time: String,
     route: String,
     skip_existing: bool,
+    #[serde(default)]
+    smart_fit: bool,
+    #[serde(default = "default_pace_min")]
+    pace_min_s: u32,
+    #[serde(default = "default_pace_max")]
+    pace_max_s: u32,
 }
 
 #[derive(Deserialize)]
@@ -470,6 +512,12 @@ pub struct TaskRequest {
     time: String,
     route: String,
     skip_existing: bool,
+    #[serde(default)]
+    smart_fit: bool,
+    #[serde(default = "default_pace_min")]
+    pace_min_s: u32,
+    #[serde(default = "default_pace_max")]
+    pace_max_s: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -570,8 +618,9 @@ pub fn preview_route(
     let config = request.config()?;
     let mut app = lock(&state)?;
     let (_, route) = app.route_by_name(&request.route)?;
+    let source = prepared_points(&route.points, request.smart_fit);
     let data = task::generate(
-        &route.points,
+        &source,
         &config,
         "preview",
         chrono::Utc::now().timestamp_millis(),
@@ -595,6 +644,27 @@ pub fn import_route(
     let mut app = lock(&state)?;
     let name = route::import(&app.dir, Path::new(&path))?;
     let logs = app.reload_routes(&name)?;
+    let selected = app.selected_route()?;
+    Ok(RouteListResult {
+        routes: app.routes.iter().map(RouteView::from).collect(),
+        selected: RouteDetail::from(&selected),
+        selected_name: selected.name.clone(),
+        logs,
+    })
+}
+
+#[tauri::command]
+pub fn save_planned_route(
+    state: State<'_, Mutex<AppState>>,
+    name: String,
+    points: Vec<Point>,
+) -> Result<RouteListResult, String> {
+    let mut app = lock(&state)?;
+    if app.busy {
+        return Err("任务运行中不能保存路线".into());
+    }
+    let saved_name = route::save_named(&app.dir, &name, &points)?;
+    let logs = app.reload_routes(&saved_name)?;
     let selected = app.selected_route()?;
     Ok(RouteListResult {
         routes: app.routes.iter().map(RouteView::from).collect(),
@@ -636,6 +706,12 @@ pub fn save_settings(
     }
     let plan_auto =
         app.auto_plan.as_ref() == Some(&(settings.runs.clone(), settings.distance.clone()));
+    let p_min = settings
+        .pace_min_s
+        .clamp(settings::MIN_PACE_SEC, settings::MAX_PACE_SEC);
+    let p_max = settings
+        .pace_max_s
+        .clamp(settings::MIN_PACE_SEC, settings::MAX_PACE_SEC);
     settings::save(
         &app.dir,
         &Settings {
@@ -645,7 +721,10 @@ pub fn save_settings(
             time: settings.time,
             route: settings.route,
             skip_existing: settings.skip_existing,
+            smart_fit: settings.smart_fit,
             plan_auto,
+            pace_min_s: p_min.min(p_max),
+            pace_max_s: p_min.max(p_max),
         },
     )
 }
@@ -671,14 +750,6 @@ fn publish_map_page(state: &mut AppState, name: &str, html: String) -> Result<St
     Ok(url)
 }
 
-fn open_map_page(state: &mut AppState, name: &str, html: String) -> Result<(), String> {
-    let url = publish_map_page(state, name, html)?;
-    if state.map_output.is_none() {
-        webbrowser::open(&url).map_err(|_| "无法打开系统浏览器".to_string())?;
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub fn preview_map(
     state: State<'_, Mutex<AppState>>,
@@ -690,12 +761,28 @@ pub fn preview_map(
     let points = match app.preview.as_ref().filter(|_| fresh) {
         Some(data) => data.points.clone(),
         None => {
-            let distance = request.distance.parse::<f64>().map_err(|_| "距离无效")?;
-            if !(settings::MIN_DISTANCE_KM..=settings::MAX_DISTANCE_KM).contains(&distance) {
-                return Err("距离应在 1.20–5.00 km 之间".into());
-            }
-            // 预览缓存缺失时按上传同一口径重采样：不加固定距离补偿。
-            route::resample(&route::corrected(&route.points), distance * 1_000.0, 10.0)?
+            let config = request.config().or_else(|_| {
+                RunConfig::parse_with_pace(
+                    "1",
+                    &request.distance,
+                    &settings::yesterday(),
+                    "08:00:00",
+                    request.pace_min_s,
+                    request.pace_max_s,
+                )
+            })?;
+            let source = prepared_points(&route.points, request.smart_fit);
+            let data = task::generate(
+                &source,
+                &config,
+                "preview",
+                chrono::Utc::now().timestamp_millis(),
+                &serde_json::json!({}),
+            )?;
+            let pts = data.points.clone();
+            app.preview = Some(data);
+            app.preview_inputs = Some(request.inputs());
+            pts
         }
     };
     let html = route::preview_html(&points, &route.name);
@@ -704,16 +791,14 @@ pub fn preview_map(
 }
 
 #[tauri::command]
-pub fn open_planner(state: State<'_, Mutex<AppState>>) -> Result<MapOpenResult, String> {
+pub fn open_planner(state: State<'_, Mutex<AppState>>) -> Result<PreviewMapResult, String> {
     let mut app = lock(&state)?;
-    open_map_page(
+    let url = publish_map_page(
         &mut app,
         "planner",
         include_str!("../../../route_planner.html").into(),
     )?;
-    Ok(MapOpenResult {
-        notice: Some("规划器已打开：导出 TXT 后通过「导入 TXT」添加".into()),
-    })
+    Ok(PreviewMapResult { url, notice: None })
 }
 
 #[tauri::command]
@@ -1197,9 +1282,16 @@ pub async fn sync_stats(
             notice = Some(message);
         }
     }
+    let remaining_km = match (data.target_km, data.result_km) {
+        (Some(target), Some(done)) if target.is_finite() && done.is_finite() => {
+            Some((target - done).max(0.0))
+        }
+        _ => None,
+    };
     Ok(StatsPayload {
         km: stats::format_km(data.result_km),
         percent: stats::format_percent(data.percent),
+        remaining_km,
         weeks,
         run_days: data.run_days.len(),
         plan,
@@ -1245,9 +1337,16 @@ fn spawn_stats_refresh(app: AppHandle) {
                         }
                     };
                     app_state.stats = Some(data.clone());
+                    let remaining_km = match (data.target_km, data.result_km) {
+                        (Some(target), Some(done)) if target.is_finite() && done.is_finite() => {
+                            Some((target - done).max(0.0))
+                        }
+                        _ => None,
+                    };
                     payload = Some(StatsPayload {
                         km: stats::format_km(data.result_km),
                         percent: stats::format_percent(data.percent),
+                        remaining_km,
                         weeks,
                         run_days: data.run_days.len(),
                         plan: None,
@@ -1284,11 +1383,13 @@ pub fn start_task(
     state: State<'_, Mutex<AppState>>,
     request: TaskRequest,
 ) -> Result<TaskStarted, String> {
-    let config = RunConfig::parse(
+    let config = RunConfig::parse_with_pace(
         &request.runs,
         &request.distance,
         &request.date,
         &request.time,
+        request.pace_min_s,
+        request.pace_max_s,
     )?;
     let mut app_state = lock(&state)?;
     if app_state.busy {
@@ -1330,8 +1431,11 @@ pub fn start_task(
         date: request.date,
         time: request.time,
         route: request.route,
+        smart_fit: request.smart_fit,
+        pace_min_s: request.pace_min_s,
+        pace_max_s: request.pace_max_s,
     };
-    let points = route.points;
+    let points = prepared_points(&route.points, request.smart_fit);
     drop(app_state);
     let worker = app.clone();
     std::thread::spawn(move || {
@@ -1748,8 +1852,8 @@ fn run_smoke(mode: &str, output: PathBuf) {
             )
             .expect("离线预览可生成");
             let html = route::preview_html(&preview.points, &route.name);
-            open_map_page(&mut state, "preview", html).expect("地图服务可启动");
-            open_map_page(
+            publish_map_page(&mut state, "preview", html).expect("地图服务可启动");
+            publish_map_page(
                 &mut state,
                 "planner",
                 include_str!("../../../route_planner.html").into(),
@@ -1861,6 +1965,7 @@ pub fn run() {
             select_route,
             preview_route,
             import_route,
+            save_planned_route,
             delete_route,
             save_settings,
             preview_map,

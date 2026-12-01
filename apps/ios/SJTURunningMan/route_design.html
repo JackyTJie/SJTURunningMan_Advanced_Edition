@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>设计跑步路线</title>
+    <style>
+        :root {
+            --primary: #01689B;
+            --on-primary: #FFFFFF;
+            --error: #DC2626;
+            --bg: #F8FAFC;
+            --surface: #FFFFFF;
+            --text-primary: #0F172A;
+            --text-secondary: #64748B;
+            --border: rgba(15, 23, 42, 0.12);
+            --glass-bg: rgba(255, 255, 255, 0.88);
+            --glass-border: rgba(255, 255, 255, 0.65);
+            --glass-shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
+        }
+        @media (prefers-color-scheme: dark) {
+            html:not([data-theme='light']) {
+                --primary: #7CC4FA;
+                --on-primary: #002740;
+                --error: #F87171;
+                --bg: #14161A;
+                --surface: #1E2025;
+                --text-primary: #F1F5F9;
+                --text-secondary: #94A3B8;
+                --border: rgba(255, 255, 255, 0.12);
+                --glass-bg: rgba(26, 28, 34, 0.86);
+                --glass-border: rgba(255, 255, 255, 0.14);
+                --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+            }
+            html:not([data-theme='light']) .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
+        }
+        html[data-theme='dark'] {
+            --primary: #7CC4FA;
+            --on-primary: #002740;
+            --error: #F87171;
+            --bg: #14161A;
+            --surface: #1E2025;
+            --text-primary: #F1F5F9;
+            --text-secondary: #94A3B8;
+            --border: rgba(255, 255, 255, 0.12);
+            --glass-bg: rgba(26, 28, 34, 0.86);
+            --glass-border: rgba(255, 255, 255, 0.14);
+            --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        html[data-theme='dark'] .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body, html, #map-container {
+            width: 100%; height: 100%; overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Roboto', sans-serif;
+            background: var(--bg);
+            color: var(--text-primary);
+        }
+
+        #toolbar {
+            position: fixed;
+            top: max(12px, env(safe-area-inset-top));
+            left: 12px;
+            right: 12px;
+            z-index: 1000;
+            background: var(--glass-bg);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 10px 12px;
+            box-shadow: var(--glass-shadow);
+            transition: border-radius 0.2s ease, padding 0.2s ease;
+        }
+        #toolbar.collapsed {
+            border-radius: 999px;
+            padding: 7px 10px 7px 14px;
+        }
+        #toolbar.collapsed .toolbar-body {
+            display: none;
+        }
+
+        .toolbar-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .pill-meta {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .pill-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--primary);
+            flex-shrink: 0;
+        }
+        .head-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .pill-btn {
+            height: 30px;
+            padding: 0 11px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-primary);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            touch-action: manipulation;
+            white-space: nowrap;
+        }
+        .pill-btn:disabled { opacity: 0.4; }
+        .pill-btn-primary {
+            background: var(--primary);
+            color: var(--on-primary);
+            border-color: transparent;
+        }
+
+        .toolbar-body {
+            margin-top: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+        .route-name-input {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 14px;
+            background: var(--surface);
+            color: var(--text-primary);
+        }
+        .route-name-input:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+        .stats-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(1, 104, 155, 0.08);
+            border-radius: 12px;
+            padding: 8px 12px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .stats-row strong {
+            color: var(--primary);
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+        }
+        .button-group {
+            display: flex;
+            gap: 8px;
+        }
+        .btn {
+            flex: 1;
+            height: 36px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 600;
+            background: var(--surface);
+            color: var(--text-primary);
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .btn:disabled { opacity: 0.4; }
+        .btn-delete { color: var(--error); }
+        .btn-save {
+            background: var(--primary);
+            color: var(--on-primary);
+            border-color: transparent;
+        }
+        .hint-text {
+            font-size: 11px;
+            color: var(--text-secondary);
+            text-align: center;
+        }
+
+        .map-controls {
+            position: fixed;
+            right: 14px;
+            bottom: max(22px, env(safe-area-inset-bottom));
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 999;
+        }
+        .map-btn {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background: var(--glass-bg);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid var(--glass-border);
+            box-shadow: var(--glass-shadow);
+            color: var(--text-primary);
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 84px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            padding: 9px 16px;
+            border-radius: 999px;
+            box-shadow: var(--glass-shadow);
+            font-size: 13px;
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.22s ease;
+            white-space: nowrap;
+        }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <div id="toolbar" class="collapsed">
+        <div class="toolbar-head">
+            <div class="pill-meta" onclick="toggleToolbar()">
+                <span class="pill-dot"></span>
+                <span id="pillSummary">0 点 · 0.00 km</span>
+            </div>
+            <div class="head-actions">
+                <button class="pill-btn" id="quickUndoBtn" onclick="undoLastPoint()" disabled>撤销</button>
+                <button class="pill-btn" id="toggleBtn" onclick="toggleToolbar()">展开</button>
+                <button class="pill-btn pill-btn-primary" id="quickSaveBtn" onclick="saveRoute()" disabled>保存</button>
+            </div>
+        </div>
+
+        <div class="toolbar-body">
+            <input type="text" id="routeName" class="route-name-input" placeholder="输入路线名称，例如：南区体育场" autocomplete="off">
+            <div class="stats-row">
+                <span>点数 <strong id="pointCount">0</strong></span>
+                <span>里程 <strong id="routeDist">0.00 km</strong></span>
+                <span>首尾 <strong id="closeDist">--</strong></span>
+            </div>
+            <div class="button-group">
+                <button class="btn" id="undoBtn" onclick="undoLastPoint()" disabled>撤销一点</button>
+                <button class="btn btn-delete" id="clearBtn" onclick="clearAllPoints()" disabled>清空</button>
+                <button class="btn btn-save" id="saveBtn" onclick="saveRoute()" disabled>保存路线</button>
+            </div>
+            <div class="hint-text" id="mapStatus">点击地图选点，点已选标记可删除</div>
+        </div>
+    </div>
+
+    <div id="map-container"></div>
+
+    <div class="map-controls">
+        <button class="map-btn" onclick="zoomIn()" aria-label="放大">+</button>
+        <button class="map-btn" onclick="zoomOut()" aria-label="缩小">−</button>
+        <button class="map-btn" onclick="centerLocation()" aria-label="定位">◎</button>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        var PI = 3.1415926535897932384626;
+        window.setTheme = function(theme) {
+            document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+        };
+        var X_PI = PI * 3000.0 / 180.0;
+        var CENTER_BD09 = { lng: 121.442938, lat: 31.031599 };
+
+        function outOfChina(lng, lat) {
+            return !(72.004 <= lng && lng <= 137.8347 && 0.8293 <= lat && lat <= 55.8271);
+        }
+        function transformLat(x, y) {
+            var r = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+            r += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+            r += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
+            r += (160.0 * Math.sin(y / 12.0 * PI) + 320 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
+            return r;
+        }
+        function transformLng(x, y) {
+            var r = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+            r += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+            r += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
+            r += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
+            return r;
+        }
+        function wgs84ToGcj02(lng, lat) {
+            if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
+            var a = 6378245.0, ee = 0.00669342162296594323;
+            var dLat = transformLat(lng - 105.0, lat - 35.0);
+            var dLng = transformLng(lng - 105.0, lat - 35.0);
+            var radLat = lat / 180.0 * PI;
+            var magic = 1 - ee * Math.sin(radLat) * Math.sin(radLat);
+            var sqrtMagic = Math.sqrt(magic);
+            dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * PI);
+            dLng = (dLng * 180.0) / (a / sqrtMagic * Math.cos(radLat) * PI);
+            return { lng: lng + dLng, lat: lat + dLat };
+        }
+        function gcj02ToWgs84(lng, lat) {
+            if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
+            var g = wgs84ToGcj02(lng, lat);
+            return { lng: lng * 2 - g.lng, lat: lat * 2 - g.lat };
+        }
+        function gcj02ToBd09(lng, lat) {
+            var z = Math.sqrt(lng * lng + lat * lat) + 0.00002 * Math.sin(lat * X_PI);
+            var theta = Math.atan2(lat, lng) + 0.000003 * Math.cos(lng * X_PI);
+            return { lng: z * Math.cos(theta) + 0.0065, lat: z * Math.sin(theta) + 0.006 };
+        }
+        function bd09ToGcj02(lng, lat) {
+            var x = lng - 0.0065, y = lat - 0.006;
+            var z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin(y * X_PI);
+            var theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI);
+            return { lng: z * Math.cos(theta), lat: z * Math.sin(theta) };
+        }
+        function wgs84ToBd09(lng, lat) {
+            var g = wgs84ToGcj02(lng, lat);
+            return gcj02ToBd09(g.lng, g.lat);
+        }
+        function bd09ToWgs84(lng, lat) {
+            var g = bd09ToGcj02(lng, lat);
+            return gcj02ToWgs84(g.lng, g.lat);
+        }
+        function haversine(a, b) {
+            var rad = PI / 180;
+            var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+            var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+            return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(s)));
+        }
+
+        var points = [];
+        var map = null;
+        var overlayLayer = null;
+        var leafletPromise = null;
+        var tileMode = 'gcj02';
+        var activeTileLayer = null;
+        var osmFallbackTried = false;
+
+        function bd09ToMapCoord(lng, lat) {
+            return tileMode === 'gcj02' ? bd09ToGcj02(lng, lat) : bd09ToWgs84(lng, lat);
+        }
+        function mapCoordToBd09(lng, lat) {
+            return tileMode === 'gcj02' ? gcj02ToBd09(lng, lat) : wgs84ToBd09(lng, lat);
+        }
+
+        function setCollapsed(collapsed) {
+            var toolbar = document.getElementById('toolbar');
+            toolbar.classList.toggle('collapsed', collapsed);
+            document.getElementById('toggleBtn').textContent = collapsed ? '展开' : '收起';
+        }
+        function toggleToolbar() {
+            var toolbar = document.getElementById('toolbar');
+            setCollapsed(!toolbar.classList.contains('collapsed'));
+        }
+        function showToast(message) {
+            var toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            setTimeout(function() { toast.classList.remove('show'); }, 2200);
+        }
+        function setStatus(text) {
+            document.getElementById('mapStatus').textContent = text;
+        }
+        function loadLeafletFromSource(cssUrl, jsUrl) {
+            return new Promise(function(resolve, reject) {
+                var done = false;
+                var timer = setTimeout(function() {
+                    if (!done) { done = true; reject(new Error('Leaflet timeout')); }
+                }, 4500);
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = cssUrl;
+                document.head.appendChild(css);
+                var script = document.createElement('script');
+                script.src = jsUrl;
+                script.onload = function() {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    window.L ? resolve() : reject(new Error('Leaflet'));
+                };
+                script.onerror = function() {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    reject(new Error('Leaflet'));
+                };
+                document.head.appendChild(script);
+            });
+        }
+        function loadLeaflet() {
+            if (window.L) return Promise.resolve();
+            if (leafletPromise) return leafletPromise;
+            var sources = [
+                [
+                    'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.css',
+                    'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.js'
+                ],
+                [
+                    'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+                    'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+                ],
+                [
+                    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+                    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+                ]
+            ];
+            var chain = Promise.reject(new Error('init'));
+            sources.forEach(function(pair) {
+                chain = chain.catch(function() {
+                    return window.L ? Promise.resolve() : loadLeafletFromSource(pair[0], pair[1]);
+                });
+            });
+            leafletPromise = chain.catch(function(err) { leafletPromise = null; throw err; });
+            return leafletPromise;
+        }
+        function createMarkerSVG(index, total) {
+            var color = '#01689B';
+            if (index === 0) color = '#10B981';
+            else if (index === total - 1 && total > 1) color = '#E87525';
+            var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26">' +
+                '<circle cx="13" cy="13" r="11" fill="' + color + '" stroke="white" stroke-width="2.5"/>' +
+                '<text x="13" y="17" text-anchor="middle" fill="white" font-size="10.5" font-weight="bold">' + (index + 1) + '</text>' +
+                '</svg>';
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        }
+        function updateStats() {
+            var count = points.length;
+            var dist = 0;
+            for (var i = 1; i < count; i++) dist += haversine(points[i - 1], points[i]);
+            var kmText = (dist / 1000).toFixed(2) + ' km';
+            document.getElementById('pointCount').textContent = count;
+            document.getElementById('routeDist').textContent = kmText;
+            document.getElementById('pillSummary').textContent = count + ' 点 · ' + kmText;
+            document.getElementById('closeDist').textContent = count >= 2 ? haversine(points[0], points[count - 1]).toFixed(0) + ' m' : '--';
+            var canSave = count >= 2;
+            var hasAny = count > 0;
+            document.getElementById('saveBtn').disabled = !canSave;
+            document.getElementById('quickSaveBtn').disabled = !canSave;
+            document.getElementById('undoBtn').disabled = !hasAny;
+            document.getElementById('quickUndoBtn').disabled = !hasAny;
+            document.getElementById('clearBtn').disabled = !hasAny;
+        }
+        function removePoint(index) {
+            points.splice(index, 1);
+            refreshOverlays();
+            updateStats();
+        }
+        function refreshOverlays() {
+            if (!map || !overlayLayer) return;
+            overlayLayer.clearLayers();
+            if (points.length >= 2) {
+                var ll = points.map(function(p) { var w = bd09ToMapCoord(p.lng, p.lat); return [w.lat, w.lng]; });
+                L.polyline(ll, { color: '#01689B', weight: 4, opacity: 0.9 }).addTo(overlayLayer);
+            }
+            points.forEach(function(p, idx) {
+                var w = bd09ToMapCoord(p.lng, p.lat);
+                var icon = L.icon({ iconUrl: createMarkerSVG(idx, points.length), iconSize: [26, 26], iconAnchor: [13, 13] });
+                var m = L.marker([w.lat, w.lng], { icon: icon, draggable: true }).addTo(overlayLayer);
+                m.on('click', function(e) {
+                    L.DomEvent.stopPropagation(e);
+                    removePoint(idx);
+                });
+                m.on('dragend', function(e) {
+                    var pos = e.target.getLatLng();
+                    var b = mapCoordToBd09(pos.lng, pos.lat);
+                    points[idx] = { lng: b.lng, lat: b.lat };
+                    refreshOverlays();
+                    updateStats();
+                });
+            });
+        }
+        function addPoint(lng, lat) {
+            points.push({ lng: lng, lat: lat });
+            refreshOverlays();
+            updateStats();
+        }
+        function undoLastPoint() {
+            if (points.length === 0) return;
+            points.pop();
+            refreshOverlays();
+            updateStats();
+        }
+        function clearAllPoints() {
+            points = [];
+            refreshOverlays();
+            updateStats();
+            setStatus('已清空，点击地图添加路径点');
+        }
+        function zoomIn() { if (map) map.zoomIn(); }
+        function zoomOut() { if (map) map.zoomOut(); }
+        function centerLocation() {
+            if (!map) return;
+            var target = points.length > 0 ? points[points.length - 1] : CENTER_BD09;
+            var w = bd09ToMapCoord(target.lng, target.lat);
+            map.panTo([w.lat, w.lng]);
+        }
+        function saveRoute() {
+            if (points.length < 2) {
+                showToast('请至少采集 2 个坐标点');
+                return;
+            }
+            var nameInput = document.getElementById('routeName');
+            var routeName = nameInput.value.trim();
+            if (!routeName) {
+                setCollapsed(false);
+                showToast('请填写路线名称');
+                nameInput.focus();
+                return;
+            }
+            var payload = JSON.stringify(points);
+            if (window.AndroidInterface && window.AndroidInterface.onSaveRoute) {
+                window.AndroidInterface.onSaveRoute(routeName, payload);
+            } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.onSaveRoute) {
+                window.webkit.messageHandlers.onSaveRoute.postMessage({ name: routeName, points: payload });
+            } else {
+                showToast('保存接口未就绪，请稍后重试');
+            }
+        }
+        window.setPointsFromData = function(pointsJson) {
+            try {
+                var data = JSON.parse(pointsJson);
+                points = data.map(function(p) { return { lng: p.lng, lat: p.lat }; });
+                refreshOverlays();
+                updateStats();
+            } catch (_) {}
+        };
+        function attachTileLayer(mode) {
+            if (activeTileLayer) {
+                map.removeLayer(activeTileLayer);
+                activeTileLayer = null;
+            }
+            tileMode = mode;
+            var tiles = mode === 'gcj02'
+                ? L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+                    subdomains: '1234',
+                    maxZoom: 18,
+                    attribution: '© 高德地图'
+                })
+                : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '© OpenStreetMap'
+                });
+            var tileStates = new Map();
+            var timer = null;
+            function checkTiles() {
+                clearTimeout(timer);
+                timer = setTimeout(function() {
+                    var entries = Array.from(tileStates.values());
+                    if (entries.length && entries.every(function(v) { return v === 'failed'; })) {
+                        if (mode === 'gcj02' && !osmFallbackTried) {
+                            osmFallbackTried = true;
+                            setStatus('国内底图不可用，切换 OpenStreetMap…');
+                            attachTileLayer('wgs84');
+                            refreshOverlays();
+                            centerLocation();
+                        } else {
+                            setStatus('地图底图加载失败，请检查网络');
+                        }
+                    }
+                }, 700);
+            }
+            tiles.on('tileloadstart', function(e) { tileStates.set(e.tile, 'loading'); });
+            tiles.on('tileerror', function(e) { tileStates.set(e.tile, 'failed'); checkTiles(); });
+            tiles.on('tileload', function(e) { tileStates.set(e.tile, 'loaded'); });
+            tiles.addTo(map);
+            activeTileLayer = tiles;
+        }
+        function initMap() {
+            setStatus('正在加载国内地图底图…');
+            loadLeaflet().then(function() {
+                var center = bd09ToMapCoord(CENTER_BD09.lng, CENTER_BD09.lat);
+                map = L.map('map-container', { zoomControl: false }).setView([center.lat, center.lng], 16);
+                attachTileLayer('gcj02');
+                overlayLayer = L.layerGroup().addTo(map);
+                map.on('click', function(e) {
+                    var b = mapCoordToBd09(e.latlng.lng, e.latlng.lat);
+                    addPoint(b.lng, b.lat);
+                });
+                refreshOverlays();
+                setStatus('高德底图已加载 · 点击地图选点，点标记可删除');
+            }, function() {
+                setStatus('地图组件加载失败，请检查网络');
+            });
+        }
+        updateStats();
+        initMap();
+    </script>
+</body>
+</html>

@@ -176,13 +176,27 @@ final class ApiService {
             }
 
             if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let code = (json["code"] as? NSNumber)?.intValue, code == 0 {
+               let code = json["code"], isZeroCode(code), isUploadAccepted(json["data"]) {
                 return (true, json["message"] as? String ?? "成功", false)
             }
-            return (false, String(body.prefix(200)), false)
+            return (false, "上传未成功，请稍后重试", false)
         } catch {
             return (false, "网络错误: \(error.localizedDescription)", false)
         }
+    }
+
+    private func isUploadAccepted(_ value: Any?) -> Bool {
+        guard let value, !(value is NSNull) else { return false }
+        if let num = value as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() {
+                return num.boolValue
+            }
+            return num.doubleValue != 0.0
+        }
+        if let str = value as? String { return !str.isEmpty }
+        if let arr = value as? [Any] { return !arr.isEmpty }
+        if let dict = value as? [String: Any] { return !dict.isEmpty }
+        return false
     }
 
     // MARK: - 学期统计

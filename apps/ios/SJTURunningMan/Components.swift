@@ -7,6 +7,12 @@
 //
 
 import SwiftUI
+import WebKit
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - 卡片
 
@@ -458,14 +464,15 @@ struct DistanceSlider: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(String(format: "%.1f", distanceKm))
-                    .font(.title2.weight(.bold))
+                Text(String(format: "%.2f", distanceKm))
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
                     .foregroundStyle(AppTheme.primary)
                 Text("km")
                     .font(.subheadline)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
                 Spacer()
-                Text("上限 \(Int(range.upperBound))km")
+                Text(String(format: "%.1f–%.1f km", range.lowerBound, range.upperBound))
                     .font(.caption2)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
             }
@@ -479,6 +486,186 @@ struct DistanceSlider: View {
             )
             .tint(AppTheme.primary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(AppTheme.cardLow, in: RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius)
+                .strokeBorder(AppTheme.outlineVariant, lineWidth: 1)
+        }
+    }
+}
+
+func formatPaceSec(_ sec: Int) -> String {
+    let clamped = min(max(sec, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+    return String(format: "%d'%02d\"", clamped / 60, clamped % 60)
+}
+
+private func paceSpeedRatio(_ sec: Int) -> CGFloat {
+    let span = CGFloat(AppConfig.maxPaceSec - AppConfig.minPaceSec)
+    return min(max(CGFloat(AppConfig.maxPaceSec - sec) / span, 0), 1)
+}
+
+/// 淡蓝（慢）→ 交大蓝 → 深蓝（快），与主色调保持一致。
+private func paceBlueColor(ratio: CGFloat) -> Color {
+    let t = Double(min(max(ratio, 0), 1))
+    let (r, g, b): (Double, Double, Double)
+    if t <= 0.5 {
+        let f = t / 0.5
+        r = (137 + (43 - 137) * f) / 255.0
+        g = (180 + (94 - 180) * f) / 255.0
+        b = (248 + (167 - 248) * f) / 255.0
+    } else {
+        let f = (t - 0.5) / 0.5
+        r = (43 + (18 - 43) * f) / 255.0
+        g = (94 + (62 - 94) * f) / 255.0
+        b = (167 + (130 - 167) * f) / 255.0
+    }
+    return Color(red: r, green: g, blue: b)
+}
+
+private func paceZoneLabel(_ paceMinSec: Int, _ paceMaxSec: Int) -> String {
+    let avg = (paceMinSec + paceMaxSec) / 2
+    if avg <= 230 { return "竞速冲刺" }
+    if avg <= 290 { return "节奏进阶" }
+    if avg <= 375 { return "有氧巡航" }
+    return "轻松慢跑"
+}
+
+/// 动态配速区间双滑块（3'00"–9'00"/km，中性底衬 + 淡蓝→深蓝渐变轨道）。
+struct PaceRangeSlider: View {
+    let paceMinSec: Int
+    let paceMaxSec: Int
+    let distanceKm: Double
+    let enabled: Bool
+    let onChange: (Int, Int) -> Void
+
+    @State private var activeThumb: Int = 0 // 0=none, 1=slow(left), 2=fast(right)
+
+    private var leftRatio: CGFloat { paceSpeedRatio(paceMaxSec) }
+    private var rightRatio: CGFloat { paceSpeedRatio(paceMinSec) }
+
+    private var durationHint: String {
+        let lo = max(1, Int((distanceKm * Double(paceMinSec) / 60.0).rounded()))
+        let hi = max(lo, Int((distanceKm * Double(paceMaxSec) / 60.0).rounded()))
+        return lo == hi ? "约 \(lo) 分钟" : "约 \(lo)–\(hi) 分钟"
+    }
+
+    var body: some View {
+        let slowColor = paceBlueColor(ratio: leftRatio)
+        let midColor = paceBlueColor(ratio: (leftRatio + rightRatio) / 2)
+        let fastColor = paceBlueColor(ratio: rightRatio)
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("动态配速")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.onSurface)
+                Text(paceZoneLabel(paceMinSec, paceMaxSec))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppTheme.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(AppTheme.primary.opacity(0.14), in: Capsule())
+                Spacer(minLength: 0)
+                Text("\(formatPaceSec(paceMinSec))–\(formatPaceSec(paceMaxSec))")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(AppTheme.primary)
+                + Text(" /km")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+            }
+
+            GeometryReader { geo in
+                let width = max(geo.size.width, 1)
+                let leftX = width * leftRatio
+                let rightX = width * rightRatio
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(AppTheme.outlineVariant.opacity(0.45))
+                        .frame(height: 7)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [slowColor, midColor, fastColor],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(0, rightX - leftX), height: 7)
+                        .offset(x: leftX)
+
+                    thumbView(color: slowColor, active: activeThumb == 1)
+                        .position(x: leftX, y: geo.size.height / 2)
+
+                    thumbView(color: fastColor, active: activeThumb == 2)
+                        .position(x: rightX, y: geo.size.height / 2)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard enabled else { return }
+                            let ratio = min(max(value.location.x / width, 0), 1)
+                            let rawSec = Int((Double(AppConfig.maxPaceSec) - Double(ratio) * Double(AppConfig.maxPaceSec - AppConfig.minPaceSec)) / 5.0) * 5
+                            let snapped = min(max(rawSec, AppConfig.minPaceSec), AppConfig.maxPaceSec)
+                            if activeThumb == 0 {
+                                activeThumb = abs(value.location.x - leftX) <= abs(value.location.x - rightX) ? 1 : 2
+                            }
+                            if activeThumb == 1 {
+                                let nextMax = min(max(snapped, paceMinSec + 15), AppConfig.maxPaceSec)
+                                if nextMax != paceMaxSec { onChange(paceMinSec, nextMax) }
+                            } else {
+                                let nextMin = max(min(snapped, paceMaxSec - 15), AppConfig.minPaceSec)
+                                if nextMin != paceMinSec { onChange(nextMin, paceMaxSec) }
+                            }
+                        }
+                        .onEnded { _ in
+                            activeThumb = 0
+                        }
+                )
+            }
+            .frame(height: 28)
+
+            HStack {
+                Text("9'00\" 慢")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Spacer()
+                Text("\(durationHint) · 后程缓降防掉区")
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Spacer()
+                Text("3'00\" 快")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(AppTheme.primary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(AppTheme.cardLow, in: RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: AppTheme.panelCornerRadius)
+                .strokeBorder(activeThumb != 0 ? AppTheme.primary : AppTheme.outlineVariant, lineWidth: 1)
+        }
+        .opacity(enabled ? 1 : 0.6)
+    }
+
+    private func thumbView(color: Color, active: Bool) -> some View {
+        ZStack {
+            Circle()
+                .fill(color)
+                .frame(width: active ? 24 : 20, height: active ? 24 : 20)
+                .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+            Circle()
+                .fill(.white.opacity(0.92))
+                .frame(width: 6, height: 6)
+        }
+        .animation(.easeOut(duration: 0.12), value: active)
     }
 }
 
@@ -547,99 +734,187 @@ struct MenuDropdown: View {
 
 // MARK: - 路线预览画布
 
-/// 按路线坐标绘制等比轮廓，跳段用红色高亮，对齐安卓版 RoutePreviewCanvas。
+/// 使用内嵌 Leaflet + OpenStreetMap 预览路线（GCJ02 采样在页面内转 WGS84），离线时自动回退轮廓绘制。
 struct RoutePreviewCanvas: View {
     let samples: [TrackSample]
     var jumpCount: Int = 0
+    var currentPoint: TrackSample? = nil
+    var followCurrent: Bool = false
 
     var body: some View {
         ZStack {
-            if samples.count < 2 {
+            if samples.count < 2 && currentPoint == nil {
                 Text("暂无可预览路线")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(AppTheme.onSurfaceVariant)
             } else {
-                Canvas { context, size in
-                    draw(in: &context, size: size)
-                }
-            }
-        }
-    }
-
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
-        let lons = samples.map(\.longitude)
-        let lats = samples.map(\.latitude)
-        guard let minLon = lons.min(), let maxLon = lons.max(),
-              let minLat = lats.min(), let maxLat = lats.max() else { return }
-
-        let spanLon = max(maxLon - minLon, 1e-6)
-        let spanLat = max(maxLat - minLat, 1e-6)
-        // 纬度方向按 cos(lat) 压缩，保证形状比例正确
-        let latScale = cos((minLat + maxLat) / 2 * .pi / 180)
-
-        let inset: Double = 12
-        let availableW = Double(size.width) - inset * 2
-        let availableH = Double(size.height) - inset * 2
-        let scale = min(availableW / spanLon, availableH / (spanLat * latScale))
-
-        let drawnW = spanLon * scale
-        let drawnH = spanLat * latScale * scale
-        let offsetX = (Double(size.width) - drawnW) / 2
-        let offsetY = (Double(size.height) - drawnH) / 2
-
-        func point(_ sample: TrackSample) -> CGPoint {
-            CGPoint(
-                x: offsetX + (sample.longitude - minLon) * scale,
-                y: offsetY + (maxLat - sample.latitude) * scale * latScale
-            )
-        }
-
-        var path = Path()
-        path.move(to: point(samples[0]))
-        for sample in samples.dropFirst() {
-            path.addLine(to: point(sample))
-        }
-        context.stroke(
-            path,
-            with: .color(AppTheme.primary.opacity(0.85)),
-            style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 3])
-        )
-
-        if jumpCount > 0 {
-            for i in 0..<(samples.count - 1) {
-                let a = samples[i]
-                let b = samples[i + 1]
-                let distance = GpsUtil.haversineDistance(
-                    lat1: a.latitude, lon1: a.longitude,
-                    lat2: b.latitude, lon2: b.longitude
+                RoutePreviewWebView(
+                    samples: samples,
+                    currentPoint: currentPoint,
+                    followCurrent: followCurrent
                 )
-                if distance > DataGenerator.jumpThresholdM {
-                    var segment = Path()
-                    segment.move(to: point(a))
-                    segment.addLine(to: point(b))
-                    context.stroke(
-                        segment,
-                        with: .color(AppTheme.error.opacity(0.9)),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
-                }
             }
         }
-
-        let start = point(samples[0])
-        let end = point(samples[samples.count - 1])
-        let ring = { (center: CGPoint) in
-            Path(ellipseIn: CGRect(x: center.x - 9, y: center.y - 9, width: 18, height: 18))
-        }
-        let dot = { (center: CGPoint) in
-            Path(ellipseIn: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12))
-        }
-        context.stroke(ring(start), with: .color(AppTheme.outlineVariant.opacity(0.6)), lineWidth: 1)
-        context.stroke(ring(end), with: .color(AppTheme.outlineVariant.opacity(0.6)), lineWidth: 1)
-        context.fill(dot(start), with: .color(AppTheme.success))
-        context.fill(dot(end), with: .color(AppTheme.tertiary))
     }
 }
+
+private func encodeRoutePreviewSamplesJSON(_ samples: [TrackSample]) -> String {
+    let pairs: [[String: Double]] = samples.compactMap { sample in
+        guard sample.longitude.isFinite, sample.latitude.isFinite else { return nil }
+        return ["lon": sample.longitude, "lat": sample.latitude]
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: pairs),
+          let json = String(data: data, encoding: .utf8) else {
+        return "[]"
+    }
+    return json
+}
+
+private func encodeRoutePreviewPointJSON(_ point: TrackSample?) -> String {
+    guard let point, point.longitude.isFinite, point.latitude.isFinite else { return "null" }
+    return "{\"lon\":\(point.longitude),\"lat\":\(point.latitude)}"
+}
+
+private func buildRoutePreviewScript(
+    samples: [TrackSample],
+    currentPoint: TrackSample?,
+    followCurrent: Bool
+) -> String {
+    let samplesJSON = encodeRoutePreviewSamplesJSON(samples)
+    if currentPoint != nil {
+        return "window.setLiveRunData(\(samplesJSON), \(encodeRoutePreviewPointJSON(currentPoint)), \(followCurrent))"
+    }
+    return "window.setRouteData(\(samplesJSON))"
+}
+
+private final class RoutePreviewWebCoordinator: NSObject, WKNavigationDelegate {
+    var isLoaded = false
+    var pendingScript = "window.setRouteData([])"
+    var lastSentScript: String?
+    var lastSamples: [TrackSample]?
+    var lastCurrentPoint: TrackSample?
+    var lastFollowCurrent = false
+
+    func pushIfNeeded(
+        to webView: WKWebView,
+        samples: [TrackSample],
+        currentPoint: TrackSample?,
+        followCurrent: Bool
+    ) {
+        guard lastSamples != samples || lastCurrentPoint != currentPoint || lastFollowCurrent != followCurrent else {
+            return
+        }
+        lastSamples = samples
+        lastCurrentPoint = currentPoint
+        lastFollowCurrent = followCurrent
+        let script = buildRoutePreviewScript(samples: samples, currentPoint: currentPoint, followCurrent: followCurrent)
+        pendingScript = script
+        guard isLoaded, lastSentScript != script else { return }
+        lastSentScript = script
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        isLoaded = true
+        lastSentScript = pendingScript
+        webView.evaluateJavaScript(pendingScript, completionHandler: nil)
+    }
+}
+
+private func loadRoutePreviewHTML(into webView: WKWebView) {
+    guard let url = Bundle.main.url(forResource: "route_preview", withExtension: "html"),
+          let html = try? String(contentsOf: url, encoding: .utf8) else {
+        return
+    }
+    webView.loadHTMLString(html, baseURL: URL(string: "https://sjtu-runner.local/"))
+}
+
+#if canImport(UIKit)
+private struct RoutePreviewWebView: UIViewRepresentable {
+    let samples: [TrackSample]
+    let currentPoint: TrackSample?
+    let followCurrent: Bool
+
+    func makeCoordinator() -> RoutePreviewWebCoordinator {
+        RoutePreviewWebCoordinator()
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.isScrollEnabled = false
+        webView.scrollView.bounces = false
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.lastSamples = samples
+        context.coordinator.lastCurrentPoint = currentPoint
+        context.coordinator.lastFollowCurrent = followCurrent
+        context.coordinator.pendingScript = buildRoutePreviewScript(
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
+        loadRoutePreviewHTML(into: webView)
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.pushIfNeeded(
+            to: webView,
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: RoutePreviewWebCoordinator) {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+    }
+}
+#else
+private struct RoutePreviewWebView: NSViewRepresentable {
+    let samples: [TrackSample]
+    let currentPoint: TrackSample?
+    let followCurrent: Bool
+
+    func makeCoordinator() -> RoutePreviewWebCoordinator {
+        RoutePreviewWebCoordinator()
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.lastSamples = samples
+        context.coordinator.lastCurrentPoint = currentPoint
+        context.coordinator.lastFollowCurrent = followCurrent
+        context.coordinator.pendingScript = buildRoutePreviewScript(
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
+        loadRoutePreviewHTML(into: webView)
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.pushIfNeeded(
+            to: webView,
+            samples: samples,
+            currentPoint: currentPoint,
+            followCurrent: followCurrent
+        )
+    }
+
+    static func dismantleNSView(_ webView: WKWebView, coordinator: RoutePreviewWebCoordinator) {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+    }
+}
+#endif
 
 // MARK: - 底部免责声明
 
@@ -865,9 +1140,13 @@ struct AboutPanel: View {
                     StatusPill(text: "v\(AppConfig.versionName)", color: AppTheme.primary)
                     Spacer(minLength: 0)
                 }
-                Text("iOS 客户端 · Swift 与 SwiftUI")
+                Text("iOS · Swift · SwiftUI · Liquid Glass")
                     .font(.caption)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
+                Text("面向上海交通大学校园跑的研究与学习工具。离线生成并预览轨迹，登录后按计划上传。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
                 SectionDivider()
                 Text(AppConfig.creditsText)
                     .font(.caption)
@@ -894,18 +1173,26 @@ struct AboutPanel: View {
                     }
                     Spacer(minLength: 0)
                 }
+                Text("检查更新只读取 GitHub Releases，不会自动下载或安装。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
                 SectionDivider()
                 HStack(spacing: 8) {
-                    linkButton("仓库", "chevron.left.forwardslash.chevron.right", AppConfig.githubRepoURL)
-                    linkButton("水源", "arrow.up.right.square", AppConfig.shuiyuanTopicURL)
+                    linkButton("GitHub", "chevron.left.forwardslash.chevron.right", AppConfig.githubRepoURL)
+                    linkButton("水源社区", "arrow.up.right.square", AppConfig.shuiyuanTopicURL)
                     if case .updateAvailable(_, let latest) = result {
                         linkButton("下载", "arrow.down.circle", latest.url)
                     }
                 }
             }
 
-            SectionCard(title: "使用说明", icon: "text.document") {
-                Text(AppConfig.disclaimerText)
+            SectionCard(title: "使用须知与隐私", icon: "text.document") {
+                Text(
+                    "• 请遵守学校规定，不得将本软件用于伪造运动数据或规避体育锻炼要求。\n" +
+                    "• 开始任务前先预览实际轨迹，确认距离、起终点与路线连续性。\n" +
+                    "• 路线预览与自定义路线规划均使用 OpenStreetMap 在线底图；内置路线不可删除。\n" +
+                    "• 账号、密码与会话凭据仅在本地使用或保存在内存中，不会上传至第三方服务器。"
+                )
                     .font(.caption)
                     .foregroundStyle(AppTheme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
@@ -923,7 +1210,7 @@ struct AboutPanel: View {
         case .upToDate(_, let latestTag): return "已是最新版本 \(latestTag)"
         case .updateAvailable(_, let latest): return "发现新版本 \(latest.tag)"
         case .failed(let reason): return "检查更新失败：\(reason)"
-        case .none: return "尚未检查更新。"
+        case .none: return "按需检查更新，启动时不请求网络。"
         }
     }
 

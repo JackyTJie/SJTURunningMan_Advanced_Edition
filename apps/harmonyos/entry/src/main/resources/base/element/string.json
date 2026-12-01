@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "交我润"
+    },
+    {
+      "name": "location_permission_reason",
+      "value": "用于在你主动使用「去跑步」功能时记录实时运动位置与轨迹"
     }
   ]
 }

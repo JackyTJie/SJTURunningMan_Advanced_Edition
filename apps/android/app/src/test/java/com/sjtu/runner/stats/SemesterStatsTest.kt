@@ -147,7 +147,7 @@ class SemesterStatsTest {
         assertEquals(AutoPlan(5, 4.69), autoPlan(23.45))
         assertEquals(AutoPlan(3, 5.0), autoPlan(15.0))
         // 缺口太小也要留一条有效记录，单次距离不低于 1 km。
-        assertEquals(AutoPlan(1, 1.0), autoPlan(0.5))
+        assertEquals(AutoPlan(1, 1.2), autoPlan(0.5))
         // 缺口大到 30 次 × 5 km 也补不完时，按上限给出最接近的计划。
         assertEquals(AutoPlan(30, 5.0), autoPlan(160.0))
         assertNull(autoPlan(0.0))

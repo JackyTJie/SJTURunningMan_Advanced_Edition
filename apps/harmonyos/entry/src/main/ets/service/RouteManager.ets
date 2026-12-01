@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { GpsPoint, RouteInfo } from '../model/RouteInfo';
 import { GpsUtil } from './GpsUtil';
+import { uuidV4 } from '../utils/FormatUtil';
 
 /**
  * 路线管理
@@ -16,6 +17,8 @@ export class RouteManager {
   private static readonly KEY_ROUTES: string = 'custom_routes';
   private static readonly DEFAULT_ROUTE_ID: string = 'default';
   private static readonly DEFAULT_ROUTE_NAME: string = '思源湖路线';
+  private static readonly SOUTH_STADIUM_ROUTE_ID: string = 'south_stadium';
+  private static readonly SOUTH_STADIUM_ROUTE_NAME: string = '南区体育场路线';
   private static readonly ROUTES_DIR: string = 'routes';
 
   private context: common.Context | null = null;
@@ -57,14 +60,25 @@ export class RouteManager {
     }
   }
 
-  /** 获取默认路线 */
   getDefaultRoute(): RouteInfo {
     const route: RouteInfo = {
       id: RouteManager.DEFAULT_ROUTE_ID,
       name: RouteManager.DEFAULT_ROUTE_NAME,
       filePath: '',
       isDefault: true,
-      pointCount: this.getDefaultRoutePointCount(),
+      pointCount: this.getRawRoutePointCount('route_coordinates.txt'),
+      createdAt: 0
+    };
+    return route;
+  }
+
+  getSouthStadiumRoute(): RouteInfo {
+    const route: RouteInfo = {
+      id: RouteManager.SOUTH_STADIUM_ROUTE_ID,
+      name: RouteManager.SOUTH_STADIUM_ROUTE_NAME,
+      filePath: '',
+      isDefault: true,
+      pointCount: this.getRawRoutePointCount('south_stadium.txt'),
       createdAt: 0
     };
     return route;
@@ -98,9 +112,8 @@ export class RouteManager {
     }
   }
 
-  /** 获取所有路线（默认+自定义） */
   getAllRoutes(): RouteInfo[] {
-    const result: RouteInfo[] = [this.getDefaultRoute()];
+    const result: RouteInfo[] = [this.getDefaultRoute(), this.getSouthStadiumRoute()];
     const customRoutes = this.getCustomRoutes();
     for (let i = 0; i < customRoutes.length; i++) {
       result.push(customRoutes[i]);
@@ -114,8 +127,7 @@ export class RouteManager {
       return null;
     }
 
-    // 生成唯一文件名
-    const fileName = `${name}_${Date.now()}.txt`;
+    const fileName = `${uuidV4()}.txt`;
     const routeFilePath = `${this.routesDirPath}/${fileName}`;
 
     // 保存坐标到文件
@@ -170,9 +182,11 @@ export class RouteManager {
       return false;
     }
 
-    // 删除文件
+    // 删除文件（仅允许删除路线目录下的文件，防止路径穿越）
     try {
-      if (fs.accessSync(routeToDelete.filePath)) {
+      const prefix = `${this.routesDirPath}/`;
+      if (this.routesDirPath.length > 0 && routeToDelete.filePath.startsWith(prefix)
+        && !routeToDelete.filePath.includes('..') && fs.accessSync(routeToDelete.filePath)) {
         fs.unlinkSync(routeToDelete.filePath);
       }
     } catch (e) {
@@ -185,15 +199,19 @@ export class RouteManager {
     return true;
   }
 
-  /** 获取路线的坐标点列表（等价 getRouteCoordinates） */
   async getRouteCoordinates(route: RouteInfo): Promise<GpsPoint[]> {
-    if (route.isDefault || this.context === null) {
+    if (this.context === null) {
+      return [];
+    }
+    if (route.id === RouteManager.SOUTH_STADIUM_ROUTE_ID) {
+      return GpsUtil.readRawCoordinates(this.context, 'south_stadium.txt');
+    }
+    if (route.isDefault) {
       return this.readDefaultRouteCoordinates();
     }
     return GpsUtil.readCoordinatesFromFile(route.filePath);
   }
 
-  /** 读取默认路线坐标（供 ViewModel 调用） */
   async readDefaultRouteCoordinates(): Promise<GpsPoint[]> {
     if (this.context === null) {
       return [];
@@ -201,10 +219,12 @@ export class RouteManager {
     return GpsUtil.readDefaultCoordinates(this.context);
   }
 
-  /** 获取路线点数（用于显示） */
   private getRoutePointCount(route: RouteInfo): number {
+    if (route.id === RouteManager.SOUTH_STADIUM_ROUTE_ID) {
+      return this.getRawRoutePointCount('south_stadium.txt');
+    }
     if (route.isDefault) {
-      return this.getDefaultRoutePointCount();
+      return this.getRawRoutePointCount('route_coordinates.txt');
     }
     try {
       if (!fs.accessSync(route.filePath)) {
@@ -217,12 +237,12 @@ export class RouteManager {
     }
   }
 
-  private getDefaultRoutePointCount(): number {
+  private getRawRoutePointCount(fileName: string): number {
     if (this.context === null) {
       return 0;
     }
     try {
-      const text = GpsUtil.readDefaultRouteTextSync(this.context);
+      const text = GpsUtil.readRawRouteTextSync(this.context, fileName);
       return GpsUtil.countCoordinateLines(text);
     } catch (e) {
       return 0;

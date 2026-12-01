@@ -37,7 +37,7 @@ Windows 核对文件来源后可从「更多信息」进入相应启动选项；
 
 ### 预览路线打不开
 
-界面内预览无需网络。地图按钮在预览卡片内嵌显示由仅限本机访问的 HTTP 页面提供的 OpenStreetMap 地图，正常发送 OSM 要求的 Referer，不再打开系统浏览器，也不再显示引擎切换或状态条。若底图加载失败，请检查 Leaflet / OSM 的网络访问；卡片内会提示加载失败并保留轨迹，重启客户端后重新打开地图即可。仍看到旧版「403 / Access blocked」时，确认没有从旧的 `file://` 页面打开，见 [desktop.md](desktop.md)。
+界面内预览无需网络。地图按钮在预览卡片内嵌显示由仅限本机访问的 HTTP 页面提供的在线地图（国内默认高德地图并支持自动切换 OpenStreetMap，Leaflet 通过 npmmirror / bootcdn / unpkg 多源镜像加载），不再打开系统浏览器。若底图加载失败，请检查网络连接；卡片内会提示加载失败并保留轨迹。仍看到旧版「403 / Access blocked」时，确认没有从旧的 `file://` 页面打开，见 [desktop.md](desktop.md)。
 
 ### 打包出来的 exe 没有图标
 

@@ -1,4 +1,5 @@
 import { routeDisplayName } from './lib/routeName';
+import { DEFAULT_PACE_MAX_SEC, DEFAULT_PACE_MIN_SEC, formatPace } from './lib/pace';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
@@ -9,6 +10,7 @@ import {
   type CalendarWeek,
   type LoginMode,
   type LoginPreparation,
+  type Point,
   type PreviewMapResult,
   type PreviewRequest,
   type PreviewView,
@@ -22,6 +24,7 @@ import { LoginDialog, type QrStatus } from './dialogs/LoginDialog';
 import { TwoFactorDialog } from './dialogs/TwoFactorDialog';
 import { ConsentDialog } from './dialogs/ConsentDialog';
 import { ConfirmDialog } from './dialogs/ConfirmDialog';
+import { RouteDesignerDialog } from './dialogs/RouteDesignerDialog';
 import {
   LoadingScreen,
   PAGE_META,
@@ -99,6 +102,9 @@ export function App() {
   const [date, setDate] = useState('');
   const [time, setTime] = useState('08:00:00');
   const [skipExisting, setSkipExisting] = useState(true);
+  const [smartFit, setSmartFit] = useState(false);
+  const [paceMinS, setPaceMinS] = useState(DEFAULT_PACE_MIN_SEC);
+  const [paceMaxS, setPaceMaxS] = useState(DEFAULT_PACE_MAX_SEC);
   const [routes, setRoutes] = useState<RouteView[]>([]);
   const [routeName, setRouteName] = useState('default');
   const [route, setRoute] = useState<RouteDetail | null>(null);
@@ -107,6 +113,7 @@ export function App() {
   const [weeks, setWeeks] = useState<CalendarWeek[]>([]);
   const [semesterKm, setSemesterKm] = useState('--');
   const [semesterPercent, setSemesterPercent] = useState('--');
+  const [remainingKm, setRemainingKm] = useState<number | null>(null);
   const [runDays, setRunDays] = useState(0);
   const [loggedIn, setLoggedIn] = useState(false);
   const [user, setUser] = useState('');
@@ -119,6 +126,7 @@ export function App() {
   const clearCelebration = useCallback(() => setCelebration(0), []);
   const [task, setTask] = useState({ busy: false, progress: 0, status: '准备就绪' });
   const [consentOpen, setConsentOpen] = useState(true);
+  const [plannerUrl, setPlannerUrl] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [login, setLogin] = useState<LoginState>(initialLogin);
 
@@ -128,8 +136,8 @@ export function App() {
   const autoPreviewTimer = useRef<number | null>(null);
   const distanceTouched = useRef(false);
   const lastDistance = useRef(distance);
-  const planRef = useRef({ runs, distance, date, time, route: routeName, skipExisting });
-  planRef.current = { runs, distance, date, time, route: routeName, skipExisting };
+  const planRef = useRef({ runs, distance, date, time, route: routeName, skipExisting, smartFit, paceMinS, paceMaxS });
+  planRef.current = { runs, distance, date, time, route: routeName, skipExisting, smartFit, paceMinS, paceMaxS };
   const routeRef = useRef(route);
   routeRef.current = route;
   const loginRef = useRef(login);
@@ -228,6 +236,9 @@ export function App() {
         setDate(data.date);
         setTime(data.settings.time);
         setSkipExisting(data.settings.skipExisting);
+        setSmartFit(data.settings.smartFit ?? false);
+        setPaceMinS(data.settings.paceMinS ?? DEFAULT_PACE_MIN_SEC);
+        setPaceMaxS(data.settings.paceMaxS ?? DEFAULT_PACE_MAX_SEC);
         setRoutes(data.routes);
         setRouteName(data.selected.name);
         setRoute(data.selected);
@@ -248,16 +259,17 @@ export function App() {
     if (!boot) return;
     const timer = window.setTimeout(() => {
       backend
-        .saveSettings({ dark, runs, distance, time, route: routeName, skipExisting })
+        .saveSettings({ dark, runs, distance, time, route: routeName, skipExisting, smartFit, paceMinS, paceMaxS })
         .catch((error) => appendLog(`保存设置失败：${errorMessage(error)}`));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [boot, dark, runs, distance, time, skipExisting, routeName, appendLog]);
+  }, [boot, dark, runs, distance, time, skipExisting, smartFit, paceMinS, paceMaxS, routeName, appendLog]);
 
   const applyStats = useCallback(
     (payload: StatsPayload) => {
       setSemesterKm(payload.km);
       setSemesterPercent(payload.percent);
+      setRemainingKm(payload.remainingKm);
       setRunDays(payload.runDays);
       if (payload.weeks) setWeeks(payload.weeks);
       payload.logs.forEach((message) => appendLog(message));
@@ -404,6 +416,7 @@ export function App() {
         setWeeks(result.weeks);
         setSemesterKm(result.km);
         setSemesterPercent(result.percent);
+        setRemainingKm(null);
         setRunDays(0);
         resetPreview();
         setLogin({ ...initialLogin });
@@ -583,6 +596,9 @@ export function App() {
         date: plan.date,
         time: plan.time,
         route: plan.route,
+        smartFit: plan.smartFit,
+        paceMinS: plan.paceMinS,
+        paceMaxS: plan.paceMaxS,
       });
     }, 250);
   }, [distance, autoPreview]);
@@ -591,8 +607,33 @@ export function App() {
     if (autoPreviewTimer.current !== null) window.clearTimeout(autoPreviewTimer.current);
   }, []);
 
+  const handlePaceChange = useCallback((nextMin: number, nextMax: number) => {
+    setPaceMinS(nextMin);
+    setPaceMaxS(nextMax);
+  }, []);
+
+  const handleSmartFitChange = useCallback(
+    (value: boolean) => {
+      setSmartFit(value);
+      resetPreview();
+      if (taskBusyRef.current || !routeRef.current) return;
+      const plan = planRef.current;
+      void autoPreview({
+        runs: plan.runs,
+        distance: plan.distance,
+        date: plan.date,
+        time: plan.time,
+        route: plan.route,
+        smartFit: value,
+        paceMinS: plan.paceMinS,
+        paceMaxS: plan.paceMaxS,
+      });
+    },
+    [resetPreview, autoPreview],
+  );
+
   const openMap = useCallback(async (): Promise<PreviewMapResult | null> => {
-    const request: PreviewRequest = { runs, distance, date, time, route: routeName };
+    const request: PreviewRequest = { runs, distance, date, time, route: routeName, smartFit, paceMinS, paceMaxS };
     setNetworkBusy(true);
     try {
       // 打开地图是普通浏览动作，不弹顶部提示；需要说明的情况由卡片内联显示。
@@ -603,19 +644,41 @@ export function App() {
     } finally {
       setNetworkBusy(false);
     }
-  }, [runs, distance, date, time, routeName, notify]);
+  }, [runs, distance, date, time, routeName, smartFit, paceMinS, paceMaxS, notify]);
 
   const openPlanner = useCallback(async () => {
     setNetworkBusy(true);
     try {
       const result = await backend.openPlanner();
-      notify(result.notice ?? '规划器已打开', 'info');
+      setPlannerUrl(result.url);
     } catch (error) {
       notify(errorMessage(error), 'error');
     } finally {
       setNetworkBusy(false);
     }
   }, [notify]);
+
+  const savePlannedRoute = useCallback(
+    async (name: string, points: Point[]) => {
+      if (task.busy || networkBusy) return;
+      setNetworkBusy(true);
+      try {
+        const result = await backend.savePlannedRoute(name, points);
+        setRoutes(result.routes);
+        setRoute(result.selected);
+        setRouteName(result.selectedName);
+        resetPreview();
+        result.logs.forEach((message) => appendLog(message));
+        setPlannerUrl(null);
+        notify(`已保存并选中路线「${routeDisplayName(result.selectedName)}」`, 'success');
+      } catch (error) {
+        notify(errorMessage(error), 'error');
+      } finally {
+        setNetworkBusy(false);
+      }
+    },
+    [task.busy, networkBusy, appendLog, notify, resetPreview],
+  );
 
   const chooseRoute = useCallback(
     (name: string) => {
@@ -812,10 +875,13 @@ export function App() {
         previewInputs.distance !== distance ||
         previewInputs.date !== date ||
         previewInputs.time !== time ||
-        previewInputs.route !== routeName),
+        previewInputs.route !== routeName ||
+        previewInputs.smartFit !== smartFit ||
+        previewInputs.paceMinS !== paceMinS ||
+        previewInputs.paceMaxS !== paceMaxS),
   );
   const busy = task.busy || networkBusy || login.loading;
-  const modalOpen = consentOpen || login.open || confirm !== null;
+  const modalOpen = consentOpen || login.open || confirm !== null || plannerUrl !== null;
   const meta = PAGE_META[page];
 
   return (
@@ -854,12 +920,14 @@ export function App() {
                 onRunsChange={setRuns}
                 distance={distance}
                 onDistanceChange={handleDistanceChange}
+                paceMin={paceMinS}
+                paceMax={paceMaxS}
+                onPaceChange={handlePaceChange}
+                dark={dark}
                 date={date}
                 onDateChange={setDate}
                 time={time}
                 onTimeChange={setTime}
-                skipExisting={skipExisting}
-                onSkipExistingChange={setSkipExisting}
                 routes={routes}
                 routeName={routeName}
                 onRouteChange={chooseRoute}
@@ -867,7 +935,9 @@ export function App() {
                 preview={preview}
                 stale={Boolean(preview && previewInputs && (
                   previewInputs.runs !== runs || previewInputs.date !== date ||
-                  previewInputs.time !== time || previewInputs.route !== routeName
+                  previewInputs.time !== time || previewInputs.route !== routeName ||
+                  previewInputs.smartFit !== smartFit || previewInputs.paceMinS !== paceMinS ||
+                  previewInputs.paceMaxS !== paceMaxS
                 ))}
                 busy={task.busy || networkBusy}
                 onOpenMap={openMap}
@@ -879,6 +949,8 @@ export function App() {
                 routes={routes}
                 route={route}
                 routeName={routeName}
+                smartFit={smartFit}
+                onSmartFitChange={handleSmartFitChange}
                 preview={preview}
                 stale={stale}
                 busy={task.busy || networkBusy}
@@ -895,6 +967,9 @@ export function App() {
               <LogsPage
                 weeks={weeks}
                 loggedIn={loggedIn}
+                skipExisting={skipExisting}
+                onSkipExistingChange={setSkipExisting}
+                busy={task.busy || networkBusy}
                 logs={logs}
                 onClear={() => setLogs([])}
               />
@@ -971,9 +1046,17 @@ export function App() {
         onCancel={() => setConfirm(null)}
       >
         <p>
-          即将上传 <strong>{runs}</strong> 条记录，每条 <strong>{distance} km</strong>，路线为
+          即将按时间正序上传 <strong>{runs}</strong> 条记录，每条 <strong>{distance} km</strong>，动态配速
+          <strong> {formatPace(paceMinS)}–{formatPace(paceMaxS)}/km</strong>，路线为
           <strong> {routeDisplayName(routeName)}</strong>。
         </p>
+        {remainingKm !== null && Number(runs) * Number(distance) > remainingKm + 1e-6 ? (
+          <p className="dialog-note" style={{ color: 'var(--md-sys-color-error)' }}>
+            {remainingKm <= 0
+              ? '本学期已达标，本次上传记录将不计入成绩。'
+              : `本次计划 ${(Number(runs) * Number(distance)).toFixed(2)} km，超出本学期剩余缺口 ${remainingKm.toFixed(2)} km；超出部分将不计入成绩（较早日期优先计分）。`}
+          </p>
+        ) : null}
         <p className="dialog-note">请确认已预览实际轨迹，并遵守使用承诺。</p>
       </ConfirmDialog>
       <ConfirmDialog
@@ -991,6 +1074,15 @@ export function App() {
         </p>
         <p className="dialog-note mono">{confirm?.kind === 'delete' ? confirm.routeName : ''}</p>
       </ConfirmDialog>
+      <RouteDesignerDialog
+        open={plannerUrl !== null}
+        plannerUrl={plannerUrl}
+        saving={networkBusy}
+        onSave={(name, points) => void savePlannedRoute(name, points)}
+        onClose={() => {
+          if (!networkBusy) setPlannerUrl(null);
+        }}
+      />
     </div>
   );
 }

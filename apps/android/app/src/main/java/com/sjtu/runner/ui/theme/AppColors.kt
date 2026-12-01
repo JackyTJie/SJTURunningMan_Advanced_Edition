@@ -60,12 +60,12 @@ val LightAppColors = AppColors(
 )
 
 val DarkAppColors = AppColors(
-    card = SurfaceHighDark,
-    cardHigh = SurfaceHighDark,
-    cardLow = SurfaceLowDark,
+    card = SurfaceContainerLowDark,
+    cardHigh = SurfaceContainerDark,
+    cardLow = SurfaceContainerHighDark,
     console = ConsoleDark,
     consoleOn = ConsoleOnDark,
-    outlineStrong = SurfaceVariantDark,
+    outlineStrong = Color(0xFF39434E),
     success = SuccessGreenDark,
     warning = WarningYellow,
     gradientStart = Color(0xFF12293A),

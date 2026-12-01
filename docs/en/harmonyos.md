@@ -1,6 +1,6 @@
 # HarmonyOS NEXT Guide
 
-Version **`4.5.0`**, bundle name `com.sjtu.runner` (`apps/harmonyos/AppScope/app.json5`). Project path: `apps/harmonyos/`.
+Version **`4.5.1`**, bundle name `com.sjtu.runner` (`apps/harmonyos/AppScope/app.json5`). Project path: `apps/harmonyos/`.
 
 > **Anything not stated here matches the Android build** — parameter ranges, upload flow and logging are aligned. Only the install procedure and login entry point differ.
 
@@ -15,7 +15,8 @@ The HarmonyOS build was contributed by [@AetherWish](https://github.com/AetherWi
 - [3. Parameters](#3-parameters)
 - [4. Starting an upload](#4-starting-an-upload)
 - [5. Custom routes](#5-custom-routes)
-- [6. Permissions](#6-permissions)
+- [6. Go Run (Live GPS)](#6-go-run-live-gps)
+- [7. Permissions](#7-permissions)
 - [7. Differences from other platforms](#7-differences-from-other-platforms)
 - [8. Known ArkTS toolchain traps](#8-known-arkts-toolchain-traps)
 - [9. Route length and preview limits](#9-route-length-and-preview-limits)
@@ -74,7 +75,15 @@ While a task is running you can tap **停止任务** to abort it. The stop takes
 
 Coordinate format and coordinate-system differences: [routes.md](./routes.md).
 
-## 6. Permissions
+## 6. Go Run (Live GPS)
+
+Tap the runner icon (**Go Run**) in the top title bar on the main "开润" screen to open the dedicated live outdoor run screen (keeping the main workbench uncluttered; **About** remains under the `i` icon):
+
+1. **On-demand foreground location**: `LOCATION` and `APPROXIMATELY_LOCATION` permissions are requested via `abilityAccessCtrl` only when you open Go Run (foreground `when: inuse` only, no background location).
+2. **Live dashboard**: 3-2-1 countdown, live map (AutoNavi GCJ02 tiles with OpenStreetMap fallback; WGS84 converted to GCJ02), 1.20 km goal progress, live pace, active timer, estimated steps & calories, pause/resume and a 1.2 s hold-to-finish button.
+3. **Post-run summary**: displays the recorded track and school-rule check, letting you choose **whether to upload the record** (preserving your run if you need to log in first) and **whether to save the route as a fixed route (BD09)**.
+
+## 7. Permissions
 
 Declared in `apps/harmonyos/entry/src/main/module.json5`:
 
@@ -82,8 +91,9 @@ Declared in `apps/harmonyos/entry/src/main/module.json5`:
 | --- | --- |
 | `ohos.permission.INTERNET` | Upload data to pe.sjtu.edu.cn, check for updates |
 | `ohos.permission.GET_NETWORK_INFO` | Detect network availability |
+| `ohos.permission.APPROXIMATELY_LOCATION` / `ohos.permission.LOCATION` | Foreground-only (`when: inuse`) location requested on demand when using Go Run |
 
-HarmonyOS **does not read location or phone state**: tracks are interpolated offline from the selected route and upload coordinates are the route coordinates plus a fixed offset, exactly as on Android.
+Offline route generation still reads no location or phone state and interpolates from the selected route.
 
 ## 7. Differences from other platforms
 
@@ -95,7 +105,7 @@ HarmonyOS **does not read location or phone state**: tracks are interpolated off
 | Permissions | INTERNET / ACCESS_NETWORK_STATE / READ_PHONE_STATE | INTERNET / GET_NETWORK_INFO |
 | Parameters | 1–30 runs / 1–5 km | Same as Android |
 | UI toolkit | Material 3 (Compose) | Plain ArkUI (`Navigation` / `NavDestination` plus self-drawn cards, see section 8) |
-| Route asset | `route_design.html` (Baidu Maps) | Same asset, stored separately (the bridge object is still named `AndroidInterface`) |
+| Route asset | `route_design.html` (AMap / OSM) | Same asset, stored separately (the bridge object is still named `AndroidInterface`) |
 | About / updates | Dialog | Dedicated "About" page |
 | Route preview colours | Material theme colours | Fixed blue/orange palette matching the map (`RoutePreviewCanvas.ets`) |
 | Automated tests | JVM unit tests | None yet |

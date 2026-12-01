@@ -1,6 +1,6 @@
 # iOS Guide
 
-Version **`4.5.0`** (`MARKETING_VERSION`, kept in sync with `versionName` in `apps/ios/SJTURunningMan/AppConfig.swift`), bundle ID `SJTU.SJTURunningMan`. Project path: `apps/ios/`.
+Version **`4.5.1`** (`MARKETING_VERSION`, kept in sync with `versionName` in `apps/ios/SJTURunningMan/AppConfig.swift`), bundle ID `SJTU.SJTURunningMan`. Project path: `apps/ios/`.
 
 There is **no prebuilt package** for iOS — you build and sign it yourself with Xcode.
 
@@ -73,7 +73,7 @@ On first run you may hit:
 
 ## 5. Usage
 
-The UI matches the Android and desktop clients' features. A floating Liquid Glass dock at the bottom holds four tabs — **Workbench / Routes / Logs / About**. You can drag the selected capsule sideways, tap an item, or swipe the page horizontally to switch. While a task runs, the non-workbench tabs keep a compact status bar with a "stop task" button.
+The UI matches the Android and desktop clients' features. A floating Liquid Glass dock at the bottom holds four tabs — **Workbench / Routes / Logs / Go Run** (with **About** opened via the top-right `i` button). You can drag the selected capsule sideways, tap an item, or swipe the page horizontally to switch. While a task runs, the non-workbench tabs keep a compact status bar with a "stop task" button.
 
 1. **Login** — the app opens the JAccount OAuth2 page; log in with your SJTU credentials.
 2. **Set parameters** — on the Workbench tab, set run count, time, end date and distance (1–5 km, default 4 km).
@@ -83,7 +83,8 @@ The UI matches the Android and desktop clients' features. A floating Liquid Glas
    - randomize pace between 4–6 min/km;
    - upload each day's track one by one.
 4. **Monitor** — the live log on the Logs tab shows progress and the result of every record.
-5. **Re-login** — when the session expires the app prompts you to log in again.
+5. **Go Run (Live GPS)** — switch to the dedicated **Go Run** tab and tap **"开始去跑步"** to request foreground-only location on demand (`NSLocationWhenInUseUsageDescription`, no background permission), with a 3-2-1 countdown, live map (AutoNavi GCJ02 tiles with OpenStreetMap fallback), pace/time/steps/calories dashboard, pause/resume and hold-to-finish; on the post-run summary screen you can choose **whether to upload the record** and **whether to save the route as a fixed route (BD09)**.
+6. **Re-login** — when the session expires the app prompts you to log in again.
 
 ## 6. Semester data
 
@@ -111,6 +112,8 @@ apps/ios/
 │   ├── Components.swift             Cards, semester calendar, switches, etc.
 │   ├── Dialogs.swift                Commitment and route-conflict dialogs
 │   ├── DataGenerator.swift          GPS track generator
+│   ├── LiveRunRecorder.swift        Live GPS run recorder & summary builder
+│   ├── GoRunView.swift              Go Run & post-run summary screens
 │   ├── GpsUtil.swift                Coordinate utilities
 │   ├── RouteManager.swift           Route management
 │   ├── RouteDesignView.swift        Route design screen

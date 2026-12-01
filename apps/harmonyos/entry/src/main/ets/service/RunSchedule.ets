@@ -39,15 +39,22 @@ export function buildSchedule(endDate: Date, runs: number, skipExisting: boolean
   const dates: Date[] = [];
   const skipped: Date[] = [];
   const end = startOfDay(endDate);
+  const earliestMs = earliest === undefined ? undefined : startOfDay(earliest).getTime();
 
   if (!skipExisting) {
+    let truncated = false;
     for (let index = 0; index < runs; index++) {
-      dates.push(addDays(end, -index));
+      const date = addDays(end, -index);
+      if (earliestMs !== undefined && date.getTime() < earliestMs) {
+        truncated = true;
+        break;
+      }
+      dates.push(date);
     }
-    return new RunSchedule(dates, skipped, false);
+    dates.reverse();
+    return new RunSchedule(dates, skipped, truncated);
   }
 
-  const earliestMs = earliest === undefined ? undefined : startOfDay(earliest).getTime();
   let offset = 0;
   let truncated = false;
   while (dates.length < runs) {
@@ -63,6 +70,7 @@ export function buildSchedule(endDate: Date, runs: number, skipExisting: boolean
     }
     offset += 1;
   }
+  dates.reverse();
   return new RunSchedule(dates, skipped, truncated);
 }
 

@@ -7,6 +7,7 @@ import { RouteManager } from '../service/RouteManager';
 import { GpsUtil } from '../service/GpsUtil';
 import { CookieService } from '../service/CookieService';
 import { DataGenerator } from '../service/DataGenerator';
+import { RecordedRunSummary } from '../service/LiveRunRecorder';
 import { AppConfig } from '../config/AppConfig';
 import { parseDate, yesterday, pad2, randomInt } from '../utils/FormatUtil';
 import {
@@ -49,9 +50,13 @@ export class RunConfig {
   /** 起始（结束）日期，默认昨天 */
   startDate: Date = yesterday();
   routeDecision: RouteDecision | undefined = undefined;
+  paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC;
+  paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC;
 
   constructor(days: number, distanceKm: number, hour: number, minute: number, second: number,
-    startDate: Date, routeDecision: RouteDecision | undefined = undefined) {
+    startDate: Date, routeDecision: RouteDecision | undefined = undefined,
+    paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC,
+    paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC) {
     this.days = days;
     this.distanceKm = distanceKm;
     this.hour = hour;
@@ -59,6 +64,8 @@ export class RunConfig {
     this.second = second;
     this.startDate = startDate;
     this.routeDecision = routeDecision;
+    this.paceMinSec = paceMinSec;
+    this.paceMaxSec = paceMaxSec;
   }
 }
 
@@ -66,6 +73,9 @@ export class RunConfig {
 const PREFS_NAME: string = 'app_prefs';
 /** 跳过已有记录的日期（等价 Android KEY_SKIP_EXISTING） */
 const KEY_SKIP_EXISTING: string = 'skip_existing';
+const KEY_SMART_FIT: string = 'smart_fit';
+const KEY_PACE_MIN_SEC: string = 'pace_min_sec';
+const KEY_PACE_MAX_SEC: string = 'pace_max_sec';
 /** 自动排计划是否生效 / 上次生效的次数与距离（跨启动保留，等价 Android 的四个 KEY_PLAN_AUTO_*） */
 const KEY_PLAN_AUTO_ACTIVE: string = 'plan_auto_active';
 const KEY_PLAN_AUTO_DAYS: string = 'plan_auto_days';
@@ -129,14 +139,24 @@ export class MainViewModel {
   @Trace loginState: boolean = false;
   /** 本学期达标公里文本（未登录 / 缺失时为 `--`） */
   @Trace semesterKmText: string = '--';
-  /** 本学期完成率文本（服务器已是百分数） */
   @Trace semesterPercentText: string = '--';
+  @Trace remainingKm: number | undefined = undefined;
   /** 学期日历的周行（未登录时为按月份推断的占位日历） */
   @Trace semesterWeeks: CalendarWeek[] = placeholderWeeks(todayCst());
   /** 是否跳过已有记录的日期（默认开启，持久化在 app_prefs/skip_existing） */
   @Trace skipExisting: boolean = true;
+  /** 是否启用本地几何智能拟合补点（默认关闭） */
+  @Trace smartFit: boolean = false;
+  /** 动态配速区间（秒/公里，默认 4'30"–6'00"） */
+  @Trace paceMinSec: number = AppConfig.DEFAULT_PACE_MIN_SEC;
+  @Trace paceMaxSec: number = AppConfig.DEFAULT_PACE_MAX_SEC;
   /** 最近一次自动排计划的结果（界面据此改写次数与距离） */
   @Trace autoPlanApplied: AutoPlanApplied | undefined = undefined;
+  /** 去跑步实录结算状态 */
+  @Trace recordedRun: RecordedRunSummary | undefined = undefined;
+  @Trace recordedUploading: boolean = false;
+  @Trace recordedUploaded: boolean = false;
+  @Trace recordedSavedRouteName: string | undefined = undefined;
 
   /** 触发重新登录时的回调（等价 MainActivity 设置的 onReloginRequired） */
   onReloginRequired: (() => void) | null = null;
@@ -274,15 +294,19 @@ export class MainViewModel {
     if (route === undefined) {
       return [];
     }
+    let raw: GpsPoint[];
     if (route.isDefault) {
-      return this.routeManager.readDefaultRouteCoordinates();
+      raw = await this.routeManager.getRouteCoordinates(route);
+    } else {
+      const points = GpsUtil.readCoordinatesFromFile(route.filePath);
+      if (points.length === 0) {
+        this.logMsg(LogLevel.WARN, '路线文件不存在，使用默认路线');
+        raw = await this.routeManager.readDefaultRouteCoordinates();
+      } else {
+        raw = points;
+      }
     }
-    const points = GpsUtil.readCoordinatesFromFile(route.filePath);
-    if (points.length === 0) {
-      this.logMsg(LogLevel.WARN, '路线文件不存在，使用默认路线');
-      return this.routeManager.readDefaultRouteCoordinates();
-    }
-    return points;
+    return this.smartFit ? DataGenerator.smartFit(raw, 6.0) : raw;
   }
 
   // ==================== 学期统计 / 自动排计划 ====================
@@ -324,6 +348,8 @@ export class MainViewModel {
     this.stats = data;
     this.semesterKmText = formatKm(data.resultKm);
     this.semesterPercentText = formatPercent(data.percent);
+    const rem = data.remainingKm();
+    this.remainingKm = rem !== undefined ? Math.max(0.0, rem) : undefined;
     let weeks: CalendarWeek[] | undefined = undefined;
     if (data.range !== undefined) {
       weeks = calendarWeeks(data.range, data.runDays);
@@ -389,6 +415,7 @@ export class MainViewModel {
     this.autoAdjustPending = false;
     this.semesterKmText = '--';
     this.semesterPercentText = '--';
+    this.remainingKm = undefined;
     this.semesterWeeks = placeholderWeeks(todayCst());
   }
 
@@ -404,6 +431,40 @@ export class MainViewModel {
       store.flushSync();
     } catch (e) {
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'persist skip_existing failed: %{public}s', errorText(e as Object));
+    }
+  }
+
+  /** 切换本地几何智能拟合补点并持久化 */
+  setSmartFit(value: boolean): void {
+    this.smartFit = value;
+    const store = this.prefs();
+    if (store !== undefined) {
+      try {
+        store.putSync(KEY_SMART_FIT, value);
+        store.flushSync();
+      } catch (e) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'persist smart_fit failed: %{public}s', errorText(e as Object));
+      }
+    }
+    this.refreshPreviewForSelectedRoute();
+  }
+
+  /** 更新动态配速区间并持久化 */
+  setPaceRange(minSec: number, maxSec: number): void {
+    const lo = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(minSec)));
+    const hi = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(maxSec)));
+    this.paceMinSec = Math.min(lo, hi);
+    this.paceMaxSec = Math.max(lo, hi);
+    const store = this.prefs();
+    if (store === undefined) {
+      return;
+    }
+    try {
+      store.putSync(KEY_PACE_MIN_SEC, this.paceMinSec);
+      store.putSync(KEY_PACE_MAX_SEC, this.paceMaxSec);
+      store.flushSync();
+    } catch (e) {
+      hilog.warn(LOG_DOMAIN, LOG_TAG, 'persist pace range failed: %{public}s', errorText(e as Object));
     }
   }
 
@@ -457,6 +518,18 @@ export class MainViewModel {
       if (typeof skip === 'boolean') {
         this.skipExisting = skip as boolean;
       }
+      const smart = store.getSync(KEY_SMART_FIT, false);
+      if (typeof smart === 'boolean') {
+        this.smartFit = smart as boolean;
+      }
+      const rawMin = store.getSync(KEY_PACE_MIN_SEC, AppConfig.DEFAULT_PACE_MIN_SEC);
+      const rawMax = store.getSync(KEY_PACE_MAX_SEC, AppConfig.DEFAULT_PACE_MAX_SEC);
+      if (typeof rawMin === 'number' && typeof rawMax === 'number') {
+        const lo = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(rawMin as number)));
+        const hi = Math.max(AppConfig.MIN_PACE_SEC, Math.min(AppConfig.MAX_PACE_SEC, Math.round(rawMax as number)));
+        this.paceMinSec = Math.min(lo, hi);
+        this.paceMaxSec = Math.max(lo, hi);
+      }
       const active = store.getSync(KEY_PLAN_AUTO_ACTIVE, false);
       if (active !== true) {
         return;
@@ -508,8 +581,8 @@ export class MainViewModel {
     if (config.days < 1 || config.days > AppConfig.MAX_RUN_TIMES) {
       return `跑步次数应在 1-${AppConfig.MAX_RUN_TIMES} 之间`;
     }
-    if (config.distanceKm <= 0 || config.distanceKm > AppConfig.MAX_DISTANCE_KM) {
-      return `距离应大于 0 且不超过 ${Math.trunc(AppConfig.MAX_DISTANCE_KM)}km`;
+    if (config.distanceKm < AppConfig.MIN_DISTANCE_KM || config.distanceKm > AppConfig.MAX_DISTANCE_KM) {
+      return `距离应在 ${AppConfig.MIN_DISTANCE_KM}-${AppConfig.MAX_DISTANCE_KM}km 之间`;
     }
     if (config.hour < 0 || config.hour > 23 || config.minute < 0 || config.minute > 59
       || config.second < 0 || config.second > 59) {
@@ -564,7 +637,7 @@ export class MainViewModel {
           return;
         }
         await this.runUpload(new RunConfig(config.days, config.distanceKm, config.hour, config.minute,
-          config.second, config.startDate, RouteDecision.TRUNCATE), coordinates);
+          config.second, config.startDate, RouteDecision.TRUNCATE, config.paceMinSec, config.paceMaxSec), coordinates);
         return;
       }
 
@@ -603,7 +676,7 @@ export class MainViewModel {
       ? conflict.routeDistanceM / 1000.0
       : base.distanceKm;
     await this.startUpload(new RunConfig(base.days, distanceKm, base.hour, base.minute, base.second,
-      base.startDate, decision));
+      base.startDate, decision, base.paceMinSec, base.paceMaxSec));
   }
 
   /** 停止任务（等价 job?.cancel()，在每轮循环边界生效） */
@@ -692,7 +765,7 @@ export class MainViewModel {
           AppConfig.INTERVAL_SECONDS, rules, config.routeDecision !== RouteDecision.FULL_ROUTE,
           (level: LogLevel, msg: string) => {
             this.logMsg(level, msg);
-          });
+          }, Math.floor(Math.random() * 2147483646) + 1, config.paceMinSec, config.paceMaxSec);
 
         this.publishPreview(outcome, routeName, '待上传', i + 1, days);
         this.logMsg(LogLevel.INFO,
@@ -748,10 +821,10 @@ export class MainViewModel {
 
   /** 起始时刻：给定日期 + 配置时间，再叠加 ±10 分钟 / ±30 秒的随机波动 */
   private baseStartDateTimeMs(config: RunConfig, date: Date): number {
-    const base = new Date(date.getFullYear(), date.getMonth(), date.getDate(),
-      config.hour, config.minute, config.second);
+    const baseMs = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(),
+      config.hour - 8, config.minute, config.second);
     const jitterMs = randomInt(-600, 600) * 1000 + randomInt(-30, 30) * 1000;
-    return base.getTime() + jitterMs;
+    return baseMs + jitterMs;
   }
 
   private static formatDateTime(ms: number): string {
@@ -809,7 +882,9 @@ export class MainViewModel {
         AppConfig.INTERVAL_SECONDS, new PointRules(9, 180, 540), true,
         (level: LogLevel, msg: string) => {
           this.logMsg(level, msg);
-        });
+        }, Math.floor(Math.random() * 2147483646) + 1,
+        config !== undefined ? config.paceMinSec : this.paceMinSec,
+        config !== undefined ? config.paceMaxSec : this.paceMaxSec);
       this.publishPreview(outcome, routeName, '离线预览', 1, 1);
       this.logMsg(LogLevel.SUCCESS,
         `预览生成完成: ${(outcome.distanceM / 1000.0).toFixed(2)}km / ${outcome.pointCount}点 / ${outcome.jumpCount}处跳段`);
@@ -858,6 +933,96 @@ export class MainViewModel {
     this.preview = new RoutePreview(title, status, outcome.distanceM / 1000.0,
       outcome.durationSec / 60.0, outcome.pointCount, outcome.segmentCount, outcome.jumpCount,
       outcome.maxSegmentM, outcome.startEndDistanceM, outcome.samples);
+  }
+
+  // ==================== 去跑步 ====================
+
+  resetGoRun(): void {
+    this.recordedRun = undefined;
+    this.recordedUploading = false;
+    this.recordedUploaded = false;
+    this.recordedSavedRouteName = undefined;
+  }
+
+  setRecordedRun(summary: RecordedRunSummary): void {
+    this.recordedRun = summary;
+  }
+
+  saveRecordedRoute(routeName: string): void {
+    const summary = this.recordedRun;
+    if (summary === undefined) {
+      return;
+    }
+    if (!summary.canSaveRoute) {
+      this.notify('轨迹点不足或距离过短，无法保存为固定路线');
+      return;
+    }
+    const trimmed = routeName.trim();
+    if (trimmed.length === 0) {
+      this.notify('请填写路线名称');
+      return;
+    }
+    const saved = this.routeManager.saveCustomRoute(trimmed, summary.toBd09RouteCoordinates());
+    if (saved !== null) {
+      this.recordedSavedRouteName = saved.name;
+      this.loadRoutes();
+      this.selectedRoute = saved;
+      this.refreshPreviewForSelectedRoute();
+      this.logMsg(LogLevel.SUCCESS, `已保存固定路线「${saved.name}」（${saved.pointCount} 个点）`);
+      this.notify(`已保存固定路线「${saved.name}」`);
+    } else {
+      this.notify('保存路线失败，请重试');
+    }
+  }
+
+  async uploadRecordedRun(): Promise<void> {
+    const summary = this.recordedRun;
+    if (summary === undefined || this.recordedUploading || this.recordedUploaded) {
+      return;
+    }
+    if (!summary.canUpload) {
+      this.notify('轨迹点不足，无法上传');
+      return;
+    }
+    this.recordedUploading = true;
+    try {
+      this.logMsg(LogLevel.INFO, '正在上传本次去跑步记录...');
+      const uid = await this.api.getUid();
+      if (uid === null) {
+        this.logMsg(LogLevel.ERROR, 'UID 获取失败，需要登录 jAccount 后才能上传');
+        this.triggerRelogin();
+        return;
+      }
+      const firstPt = summary.points.length > 0 ? summary.points[0] : undefined;
+      const rules = await this.api.getPointRules(
+        uid,
+        firstPt !== undefined ? firstPt.lonGcj : AppConfig.START_LONGITUDE,
+        firstPt !== undefined ? firstPt.latGcj : AppConfig.START_LATITUDE
+      );
+      const payload = summary.buildUploadPayload(uid, rules);
+      const result = await this.api.upload(uid, payload);
+      if (result.success) {
+        this.recordedUploaded = true;
+        const mins = Math.floor(summary.durationSec / 60);
+        const secs = summary.durationSec % 60;
+        this.logMsg(LogLevel.SUCCESS,
+          `去跑步记录上传成功（${(summary.distanceM / 1000.0).toFixed(2)} km / ${mins} 分 ${secs} 秒）`);
+        this.notify('本次跑步记录已成功上传');
+        this.sessionSerial += 1;
+        this.refreshSemesterStats();
+      } else if (result.needRelogin) {
+        this.logMsg(LogLevel.ERROR, `上传失败: ${result.message}`);
+        this.triggerRelogin();
+      } else {
+        this.logMsg(LogLevel.ERROR, `上传失败: ${result.message}`);
+        this.notify(`上传失败：${result.message}`);
+      }
+    } catch (e) {
+      this.logMsg(LogLevel.ERROR, `上传出错: ${errorText(e as Object)}`);
+      this.notify(`上传出错：${errorText(e as Object)}`);
+    } finally {
+      this.recordedUploading = false;
+    }
   }
 
   // ==================== 重新登录 ====================

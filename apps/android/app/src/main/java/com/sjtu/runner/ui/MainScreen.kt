@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,15 +27,18 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +48,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -71,11 +78,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sjtu.runner.config.AppConfig
@@ -88,6 +98,8 @@ import com.sjtu.runner.ui.components.DistanceSlider
 import com.sjtu.runner.ui.components.MenuDropdown
 import com.sjtu.runner.ui.components.MenuOption
 import com.sjtu.runner.ui.components.NumberField
+import com.sjtu.runner.ui.components.PaceRangeSlider
+import com.sjtu.runner.ui.components.formatPaceSec
 import com.sjtu.runner.ui.components.RouteConflictDialog
 import com.sjtu.runner.ui.components.RoutePreviewCanvas
 import com.sjtu.runner.ui.components.SectionCard
@@ -113,8 +125,8 @@ import java.time.format.DateTimeFormatter
 private const val PREFS = "app_prefs"
 private const val KEY_COMMITMENT_ACCEPTED = "commitment_accepted"
 
-/** 与电脑版一致的四个页面：跑步工作台 / 路线管理 / 任务日志 / 关于软件。 */
-private val NAV_TABS = listOf("跑步工作台", "路线管理", "任务日志", "关于软件")
+/** 底部导航四个独立页面：工作台 / 路线 / 日志 / 去跑步（关于软件由右上角 i 打开）。 */
+private val NAV_TABS = listOf("工作台", "路线", "日志", "去跑步")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,7 +150,14 @@ fun MainScreen(
     val semester by viewModel.semester.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val skipExisting by viewModel.skipExisting.collectAsStateWithLifecycle()
+    val smartFit by viewModel.smartFit.collectAsStateWithLifecycle()
+    val paceRange by viewModel.paceRange.collectAsStateWithLifecycle()
     val autoPlanApplied by viewModel.autoPlanApplied.collectAsStateWithLifecycle()
+    val goRunActive by viewModel.goRunActive.collectAsStateWithLifecycle()
+    val recordedRun by viewModel.recordedRun.collectAsStateWithLifecycle()
+    val recordedUploading by viewModel.recordedUploading.collectAsStateWithLifecycle()
+    val recordedUploaded by viewModel.recordedUploaded.collectAsStateWithLifecycle()
+    val recordedSavedRouteName by viewModel.recordedSavedRouteName.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val isCompact = configuration.screenHeightDp < 700
@@ -157,6 +176,8 @@ fun MainScreen(
         mutableStateOf(LocalDate.now().minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE))
     }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showExcessConfirm by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var routeToDelete by remember { mutableStateOf<RouteInfo?>(null) }
     var commitmentAccepted by remember { mutableStateOf(prefs.getBoolean(KEY_COMMITMENT_ACCEPTED, false)) }
 
@@ -169,7 +190,9 @@ fun MainScreen(
         hour = hour,
         minute = minute,
         second = second,
-        startDate = runCatching { LocalDate.parse(dateText) }.getOrElse { LocalDate.now().minusDays(1) }
+        startDate = runCatching { LocalDate.parse(dateText) }.getOrElse { LocalDate.now().minusDays(1) },
+        paceMinSec = paceRange.first,
+        paceMaxSec = paceRange.second
     )
     LaunchedEffect(config) { viewModel.updateConfig(config) }
 
@@ -204,8 +227,12 @@ fun MainScreen(
                 )
         )
 
+        val topAppBarBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+
         Scaffold(
+            modifier = Modifier.nestedScroll(topAppBarBehavior.nestedScrollConnection),
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 TopAppBar(
                     title = {
@@ -230,18 +257,24 @@ fun MainScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { tab = 3 }) {
-                            Icon(Icons.Outlined.Info, contentDescription = "关于与检查更新")
+                        IconButton(onClick = { showAbout = true }) {
+                            Icon(Icons.Outlined.Info, contentDescription = "关于软件与检查更新")
                         }
                         IconButton(onClick = onReloginRequested) {
-                            Icon(Icons.AutoMirrored.Outlined.Login, contentDescription = "重新登录")
+                            Icon(
+                                imageVector = if (loggedIn) Icons.Filled.VerifiedUser else Icons.AutoMirrored.Outlined.Login,
+                                contentDescription = if (loggedIn) "账号已登录，点击切换或重新登录" else "登录 jAccount",
+                                tint = if (loggedIn) MaterialTheme.colorScheme.primary else LocalAppColors.current.warning
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurface
                     ),
-                    scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+                    scrollBehavior = topAppBarBehavior
                 )
             },
             bottomBar = {
@@ -250,7 +283,14 @@ fun MainScreen(
                         BottomActionBar(
                             running = running,
                             canStart = selectedRoute != null,
-                            onStart = { viewModel.startUpload(config) },
+                            onStart = {
+                                val rem = semester.remainingKm
+                                if (loggedIn && rem != null && days * distanceKm > rem + 1e-6) {
+                                    showExcessConfirm = true
+                                } else {
+                                    viewModel.startUpload(config)
+                                }
+                            },
                             onStop = { viewModel.stopUpload() },
                             onPreview = {
                                 tab = 1
@@ -262,7 +302,8 @@ fun MainScreen(
                         CompactRunningBar(progress = progress, onStop = { viewModel.stopUpload() })
                     }
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         NAV_TABS.forEachIndexed { index, label ->
                             NavigationBarItem(
@@ -271,15 +312,15 @@ fun MainScreen(
                                 icon = {
                                     Icon(
                                         imageVector = when (index) {
-                                            0 -> Icons.AutoMirrored.Filled.DirectionsRun
+                                            0 -> Icons.Outlined.Tune
                                             1 -> Icons.Outlined.Route
                                             2 -> Icons.Outlined.Terminal
-                                            else -> Icons.Outlined.Info
+                                            else -> Icons.AutoMirrored.Filled.DirectionsRun
                                         },
                                         contentDescription = label
                                     )
                                 },
-                                label = { Text(label) }
+                                label = { Text(label, maxLines = 1) }
                             )
                         }
                     }
@@ -303,7 +344,7 @@ fun MainScreen(
                                 stats = listOf(
                                     "次数" to days.toString(),
                                     "距离" to "%.1f km".format(distanceKm),
-                                    "时间" to "%02d:%02d:%02d".format(hour, minute, second)
+                                    "配速" to "${formatPaceSec(paceRange.first)}–${formatPaceSec(paceRange.second)}"
                                 )
                             )
                             SemesterCard(
@@ -322,14 +363,16 @@ fun MainScreen(
                                 minute = minute,
                                 second = second,
                                 distanceKm = distanceKm,
+                                paceMinSec = paceRange.first,
+                                paceMaxSec = paceRange.second,
                                 dateText = dateText,
                                 running = running,
-                                skipExisting = skipExisting,
                                 onDaysChange = { days = it },
                                 onShowCustomDays = {
                                     showCustomDays = true
                                     customDaysText = days.toString()
                                 },
+                                onCustomDaysCancel = { showCustomDays = false },
                                 onCustomDaysTextChange = { customDaysText = it },
                                 onCustomDaysCommit = {
                                     days = customDaysText.toIntOrNull()
@@ -343,7 +386,7 @@ fun MainScreen(
                                 },
                                 onPickDate = { showDatePicker = true },
                                 onDistanceChange = { distanceKm = it },
-                                onSkipExistingChange = { viewModel.setSkipExisting(it) }
+                                onPaceRangeChange = { lo, hi -> viewModel.setPaceRange(lo, hi) }
                             )
                             DisclaimerNotice()
                         }
@@ -355,6 +398,8 @@ fun MainScreen(
                                 preview = preview,
                                 previewHeight = previewHeight,
                                 running = running,
+                                smartFit = smartFit,
+                                onSmartFitChange = { viewModel.setSmartFit(it) },
                                 onNavigateToRouteDesign = onNavigateToRouteDesign,
                                 onSelectRoute = { route -> viewModel.selectRoute(route) },
                                 onPreviewRoute = { viewModel.previewRoute() },
@@ -368,6 +413,11 @@ fun MainScreen(
                                 loggedIn = loggedIn,
                                 weeks = semester.weeks
                             )
+                            SkipExistingRow(
+                                checked = skipExisting,
+                                enabled = !running,
+                                onCheckedChange = { viewModel.setSkipExisting(it) }
+                            )
                             LogCard(
                                 logs = logs,
                                 running = running,
@@ -376,7 +426,13 @@ fun MainScreen(
                             )
                         }
 
-                        else -> AboutPanel()
+                        else -> {
+                            GoRunTabContent(
+                                enabled = !running,
+                                loggedIn = loggedIn,
+                                onStartGoRun = { viewModel.openGoRun() }
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -390,6 +446,28 @@ fun MainScreen(
                         .padding(top = innerPadding.calculateTopPadding() + 8.dp)
                 )
             }
+        }
+
+        if (goRunActive) {
+            GoRunScreen(
+                summary = recordedRun,
+                loggedIn = loggedIn,
+                uploading = recordedUploading,
+                uploaded = recordedUploaded,
+                savedRouteName = recordedSavedRouteName,
+                onFinishRun = { viewModel.setRecordedRun(it) },
+                onSaveRoute = { viewModel.saveRecordedRoute(it) },
+                onUploadRun = { viewModel.uploadRecordedRun() },
+                onRequestLogin = onReloginRequested,
+                onExit = { viewModel.closeGoRun() }
+            )
+            NoticeOverlay(
+                notice = notice,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 48.dp)
+            )
         }
     }
 
@@ -421,6 +499,30 @@ fun MainScreen(
         }
     }
 
+    if (showExcessConfirm) {
+        val rem = semester.remainingKm ?: 0.0
+        val planned = days * distanceKm
+        val message = if (rem <= 0.0) {
+            "本学期已达标，本次上传记录将不计入成绩。是否继续？"
+        } else {
+            "本次计划 %.2f km，超出本学期剩余缺口 %.2f km；超出部分将不计入成绩（已按时间正序上传，较早日期优先计分）。是否继续？".format(planned, rem)
+        }
+        AlertDialog(
+            onDismissRequest = { showExcessConfirm = false },
+            title = { Text("超额里程提醒") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExcessConfirm = false
+                    viewModel.startUpload(config)
+                }) { Text("继续上传") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExcessConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
     conflict?.let { routeConflict ->
         RouteConflictDialog(
             conflict = routeConflict,
@@ -447,6 +549,51 @@ fun MainScreen(
         )
     }
 
+    if (showAbout) {
+        Dialog(
+            onDismissRequest = { showAbout = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "关于软件",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        IconButton(onClick = { showAbout = false }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "关闭")
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AboutPanel()
+                    }
+                }
+            }
+        }
+    }
+
     if (!commitmentAccepted) {
         CommitmentDialog(
             onAccept = {
@@ -466,6 +613,8 @@ private fun RouteCard(
     preview: RoutePreview?,
     previewHeight: Dp,
     running: Boolean,
+    smartFit: Boolean,
+    onSmartFitChange: (Boolean) -> Unit,
     onNavigateToRouteDesign: () -> Unit,
     onSelectRoute: (RouteInfo) -> Unit,
     onPreviewRoute: () -> Unit,
@@ -531,6 +680,26 @@ private fun RouteCard(
 
         SectionDivider()
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !running) { onSmartFitChange(!smartFit) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("智能几何拟合补点", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "自动识别操场椭圆跑道或道路转弯，本地圆角化并均匀补点。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(checked = smartFit, onCheckedChange = onSmartFitChange, enabled = !running)
+        }
+
+        SectionDivider()
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onPreviewRoute,
@@ -543,7 +712,7 @@ private fun RouteCard(
             }
             OutlinedButton(
                 onClick = { onDeleteRoute(selectedRoute) },
-                enabled = !running && selectedRoute != null && selectedRoute?.isDefault == false,
+                enabled = !running && selectedRoute != null && !selectedRoute.isDefault,
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
@@ -569,7 +738,7 @@ private fun RouteCard(
     }
 }
 
-/** 任务设置卡片：次数、时间、结束日期、跳过已有记录、目标距离。 */
+/** 任务设置卡片：统一使用 Material 3 分段按钮、时间/日期选择器与滑块，结构对齐且暗色可读。 */
 @Composable
 private fun TaskSettingsCard(
     days: Int,
@@ -579,26 +748,50 @@ private fun TaskSettingsCard(
     minute: Int,
     second: Int,
     distanceKm: Double,
+    paceMinSec: Int,
+    paceMaxSec: Int,
     dateText: String,
     running: Boolean,
-    skipExisting: Boolean,
     onDaysChange: (Int) -> Unit,
     onShowCustomDays: () -> Unit,
+    onCustomDaysCancel: () -> Unit,
     onCustomDaysTextChange: (String) -> Unit,
     onCustomDaysCommit: () -> Unit,
     onTimeChange: (Int, Int, Int) -> Unit,
     onPickDate: () -> Unit,
     onDistanceChange: (Double) -> Unit,
-    onSkipExistingChange: (Boolean) -> Unit
+    onPaceRangeChange: (Int, Int) -> Unit
 ) {
-    val appColors = LocalAppColors.current
-    SectionCard(title = "任务设置", icon = Icons.Outlined.Schedule) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("跑步次数", style = MaterialTheme.typography.titleSmall)
+    val presetDays = remember { setOf("1", "3", "5", "7", "10", "15", "30") }
+    val selectedDayChip = if (showCustomDays || days.toString() !in presetDays) "自定义" else days.toString()
+
+    SectionCard(title = "任务设置", icon = Icons.Outlined.Tune) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Outlined.Repeat,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("跑步次数", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    "$days 次",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             if (!showCustomDays) {
                 ChoiceChips(
                     options = listOf("1", "3", "5", "7", "10", "15", "30", "自定义"),
-                    selected = days.toString(),
+                    selected = selectedDayChip,
+                    enabled = !running,
                     onSelect = { option ->
                         if (option == "自定义") {
                             onShowCustomDays()
@@ -608,86 +801,109 @@ private fun TaskSettingsCard(
                     }
                 )
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     NumberField(
                         value = customDaysText,
                         onValueChange = onCustomDaysTextChange,
-                        width = 140.dp,
-                        label = "次数 1-30",
+                        enabled = !running,
+                        modifier = Modifier.weight(1f),
+                        label = "输入次数 (1–${AppConfig.MAX_RUN_TIMES})",
                         maxLength = 2
                     )
-                    TextButton(onClick = onCustomDaysCommit) { Text("确定") }
+                    FilledTonalButton(onClick = onCustomDaysCommit, enabled = !running) { Text("确定") }
+                    TextButton(onClick = onCustomDaysCancel, enabled = !running) { Text("取消") }
                 }
             }
         }
 
         SectionDivider()
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("开始时间", style = MaterialTheme.typography.titleSmall)
-            TimeField(
-                hour = hour,
-                minute = minute,
-                second = second,
-                onChange = onTimeChange
-            )
-            Text(
-                "每次跑步自动加入 ±10 分钟 / ±30 秒随机波动",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        SectionDivider()
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("结束日期", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
-                value = dateText,
-                onValueChange = {},
-                readOnly = true,
-                singleLine = true,
-                label = { Text("YYYY-MM-DD") },
-                trailingIcon = {
-                    IconButton(onClick = { if (!running) onPickDate() }) {
-                        Icon(Icons.Outlined.CalendarMonth, contentDescription = "选择日期")
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !running) { onPickDate() },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                )
-            )
-        }
-
-        SkipExistingRow(
-            checked = skipExisting,
-            enabled = !running,
-            onCheckedChange = onSkipExistingChange
-        )
-
-        SectionDivider()
-
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Outlined.Straighten,
+                    Icons.Outlined.Schedule,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("目标距离", style = MaterialTheme.typography.titleSmall)
+                Text("开始时间", style = MaterialTheme.typography.titleSmall)
             }
-            DistanceSlider(
-                distanceKm = distanceKm,
-                onDistanceChange = onDistanceChange,
-                valueRange = AppConfig.MIN_DISTANCE_KM.toFloat()..AppConfig.MAX_DISTANCE_KM.toFloat()
+            TimeField(
+                hour = hour,
+                minute = minute,
+                second = second,
+                enabled = !running,
+                onChange = onTimeChange
             )
         }
+
+        SectionDivider()
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("结束日期", style = MaterialTheme.typography.titleSmall)
+            }
+            val dateInteraction = remember { MutableInteractionSource() }
+            LaunchedEffect(dateInteraction, running) {
+                dateInteraction.interactions.collect { interaction ->
+                    if (interaction is PressInteraction.Release && !running) {
+                        onPickDate()
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = dateText,
+                onValueChange = {},
+                readOnly = true,
+                enabled = !running,
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                label = { Text("YYYY-MM-DD") },
+                trailingIcon = {
+                    IconButton(onClick = { if (!running) onPickDate() }, enabled = !running) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = "选择日期")
+                    }
+                },
+                interactionSource = dateInteraction,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedLabelColor = MaterialTheme.colorScheme.primary
+                )
+            )
+        }
+
+        SectionDivider()
+
+        DistanceSlider(
+            distanceKm = distanceKm,
+            onDistanceChange = onDistanceChange,
+            valueRange = AppConfig.MIN_DISTANCE_KM.toFloat()..AppConfig.MAX_DISTANCE_KM.toFloat(),
+            enabled = !running
+        )
+
+        SectionDivider()
+
+        PaceRangeSlider(
+            paceMinSec = paceMinSec,
+            paceMaxSec = paceMaxSec,
+            distanceKm = distanceKm,
+            enabled = !running,
+            onPaceRangeChange = onPaceRangeChange
+        )
     }
 }
 
@@ -699,26 +915,35 @@ private fun SkipExistingRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val appColors = LocalAppColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(appColors.success.copy(alpha = 0.12f))
-            .padding(start = 4.dp, end = 14.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = appColors.success.copy(alpha = 0.14f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, appColors.success.copy(alpha = 0.35f))
     ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "跳过已有记录的日期",
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 13.sp
-            )
-            Text(
-                "已有记录的那几天挪到更早日期。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled) { onCheckedChange(!checked) }
+                .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "跳过已有记录的日期",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "已有记录的那几天挪到更早日期。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -782,62 +1007,72 @@ private fun NoticeOverlay(notice: com.sjtu.runner.viewmodel.Notice?, modifier: M
 @Composable
 private fun DisclaimerNotice() {
     val appColors = LocalAppColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(appColors.warning.copy(alpha = 0.12f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = appColors.warning.copy(alpha = 0.12f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, appColors.warning.copy(alpha = 0.35f))
     ) {
-        Icon(
-            imageVector = Icons.Outlined.Warning,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = appColors.warning
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            "本项目仅供学习、研究和技术测试，请勿用于伪造运动数据或规避体育锻炼要求。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Warning,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = appColors.warning
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                "本项目仅供学习、研究和技术测试，请勿用于伪造运动数据或规避体育锻炼要求。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
 @Composable
 private fun CompactRunningBar(progress: TaskProgress, onStop: () -> Unit) {
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        tonalElevation = 3.dp
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                progress.status.label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            Button(
-                onClick = onStop,
-                modifier = Modifier.height(36.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("停止任务", fontWeight = FontWeight.SemiBold)
+                Text(
+                    progress.status.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onStop,
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("停止任务", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -852,16 +1087,19 @@ private fun BottomActionBar(
     onPreview: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        tonalElevation = 3.dp
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             FilledTonalButton(
                 onClick = onPreview,
                 enabled = !running,
@@ -909,7 +1147,54 @@ private fun BottomActionBar(
                 }
             }
         }
+        }
     }
+}
+
+@Composable
+private fun GoRunTabContent(
+    enabled: Boolean,
+    loggedIn: Boolean,
+    onStartGoRun: () -> Unit
+) {
+    SectionCard(
+        elevated = true,
+        icon = Icons.AutoMirrored.Filled.DirectionsRun,
+        title = "去跑步",
+        supporting = "实时 GPS 记录，结束后可上传或存为路线"
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "• 达标要求：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km".format(AppConfig.MIN_DISTANCE_KM),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "• 仅在跟跑时使用前台定位；支持暂停、继续与长按结束，结束后可选择上传（%s）或保存为路线".format(
+                    if (loggedIn) "已登录" else "可先跑完再登录"
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onStartGoRun,
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    if (enabled) "开始去跑步" else "批量任务运行中，请先停止",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+    DisclaimerNotice()
 }
 
 @Composable

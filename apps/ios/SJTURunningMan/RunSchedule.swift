@@ -32,10 +32,17 @@ func buildSchedule(
     var skipped: [Date] = []
 
     if !skipExisting {
+        var truncated = false
         for index in 0..<runs {
-            dates.append(addDays(endDate, -index))
+            let date = addDays(endDate, -index)
+            if let earliest, date < earliest {
+                truncated = true
+                break
+            }
+            dates.append(date)
         }
-        return RunSchedule(dates: dates, skipped: skipped, truncated: false)
+        dates.reverse()
+        return RunSchedule(dates: dates, skipped: skipped, truncated: truncated)
     }
 
     var offset = 0
@@ -53,6 +60,7 @@ func buildSchedule(
         }
         offset += 1
     }
+    dates.reverse()
     return RunSchedule(dates: dates, skipped: skipped, truncated: truncated)
 }
 

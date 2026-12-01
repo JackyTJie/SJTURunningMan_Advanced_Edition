@@ -4,6 +4,15 @@
 
 > **关于版本号**：一次发布用一个版本号，覆盖当次涉及的平台 —— 所以同一个版本号下的条目会分属不同平台，每条都用 **粗体标出平台**。各平台**当前**版本号的唯一来源仍是各自的配置文件：电脑版 `desktop/src-tauri/Cargo.toml`、安卓 `apps/android/app/build.gradle.kts`、鸿蒙 `apps/harmonyos/AppScope/app.json5`、iOS `apps/ios/SJTURunningMan.xcodeproj/project.pbxproj`。
 
+### v4.5.1 — 2026-11-30
+
+- **全平台** — **本地几何智能拟合四端对齐**：Android、iOS、HarmonyOS 同步实现与电脑版一致的离线几何智能拟合补点（操场椭圆跑道拟合 / 道路转弯圆角化），并在路线页提供开关与持久化。
+- **全平台** — **运动仿真模型 v2 与动态配速区间**：四端统一采用 1 Hz 隐藏网格 + 1/2 s 双峰观测 + 20 点滑窗分段模型，新增 `3'00"–9'00"/km` 双滑块动态配速区间与渐进疲劳曲线；内置路线新增南区体育场（`south_stadium.txt`）；单次距离下限统一为 `1.20 km`；上传时间戳统一锁定北京时间（UTC+8），并加固窄配速规则下的速度夹紧边界。
+- **全平台** — **国内高德底图与内嵌路线设计器**：全端路线预览与设计器默认使用高德（GCJ-02）并在海外/不可用时自动降级 OpenStreetMap，通过多源镜像加载 Leaflet；电脑版路线设计器改为应用内弹窗嵌入，支持直接保存到路线库及本地离线几何「智能拟合」。
+- **移动端（Android / iOS / HarmonyOS）** — **新增「去跑步」实时跟跑模式**：按需申请前台定位，支持 3-2-1 倒计时、暂停/继续、长按结束、结束后可选上传记录（含连续切段边界共享与末尾 `stop` 段）或保存为 BD09 路线。
+- **电脑版** — **修复扫码登录 `userId` 与回退预览配速**：上传统一使用 `/sports/my/uid` 返回的 `uid` 作为 `userId`，修复扫码登录后 `userId` 为空的问题；修复 `preview_map` 回退路径丢失动态配速区间的问题；移除庆祝彩带中的 `💩` Emoji。
+- **安卓** — **安全与构建加固**：启用 `BuildConfig.VERSION_NAME` 同步发版版本号；`RouteDesignActivity` 增加 WebView 导航白名单与 JS 桥接输入校验，并显式声明 `android:exported="false"`。
+
 ### v4.5.0 — 2026-10-27
 
 - **电脑版** — **迁移为 Tauri 2 + React 19 + TypeScript + Rust**：前端在 `desktop/`，Rust 业务模块在 `desktop/src-tauri/`；界面只使用 Google 官方 `@material/web`（含 labs 的 card / navigation drawer / segmented button），完整采用 Material Design 3 的颜色、排版、形状、层级与动效。移除 Slint、`tiny-skia`、`rfd` 与旧界面组件；使用系统 WebView（WebView2 / WKWebView / WebKitGTK），不携带 Chromium、Qt 或 Python。发布产物仍为 Windows exe、macOS universal app/DMG、Linux amd64 / arm64 deb。

@@ -10,7 +10,7 @@ import Foundation
 enum AppConfig {
     // MARK: - 版本与仓库
 
-    static let versionName = "4.5.0"
+    static let versionName = "4.5.1"
 
     static let githubRepo = "JackyTJie/SJTURunningMan_Advanced_Edition"
     static let githubRepoURL = "https://github.com/\(githubRepo)"
@@ -33,8 +33,12 @@ enum AppConfig {
 
     static let maxRunTimes = 30
     static let maxDistanceKm = 5.0
-    static let minDistanceKm = 1.0
+    static let minDistanceKm = 1.2
     static let defaultDistanceKm = 4.0
+    static let minPaceSec = 180
+    static let maxPaceSec = 540
+    static let defaultPaceMinSec = 270
+    static let defaultPaceMaxSec = 360
     static let defaultRunHour = 8
     static let defaultRunMinute = 0
     static let defaultRunSecond = 0

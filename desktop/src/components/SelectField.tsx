@@ -27,7 +27,7 @@ export function SelectField({
   disabled = false,
   supportingText,
   className,
-  menuPositioning = 'fixed',
+  menuPositioning = 'popover',
 }: SelectFieldProps) {
   const ref = useRef<MdSelect>(null);
   useCustomEvent<Event, MdSelect>(ref, 'change', () => {

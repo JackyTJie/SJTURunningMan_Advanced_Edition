@@ -5,7 +5,7 @@
  */
 export class AppConfig {
   /** 版本号（与 AppScope/app.json5 的 versionName 保持一致） */
-  static readonly VERSION_NAME: string = '4.5.0';
+  static readonly VERSION_NAME: string = '4.5.1';
   static readonly GITHUB_REPO: string = 'JackyTJie/SJTURunningMan_Advanced_Edition';
   static readonly GITHUB_REPO_URL: string = 'https://github.com/JackyTJie/SJTURunningMan_Advanced_Edition';
   static readonly GITHUB_RELEASES_API: string =
@@ -30,8 +30,13 @@ export class AppConfig {
   static readonly MAX_RUN_TIMES: number = 30;
   /** 目标距离上下限（km） */
   static readonly MAX_DISTANCE_KM: number = 5.0;
-  static readonly MIN_DISTANCE_KM: number = 1.0;
+  static readonly MIN_DISTANCE_KM: number = 1.2;
   static readonly DEFAULT_DISTANCE_KM: number = 4.0;
+  /** 动态配速上下限与默认区间（秒/公里：3'00"–9'00"，默认 4'30"–6'00"） */
+  static readonly MIN_PACE_SEC: number = 180;
+  static readonly MAX_PACE_SEC: number = 540;
+  static readonly DEFAULT_PACE_MIN_SEC: number = 270;
+  static readonly DEFAULT_PACE_MAX_SEC: number = 360;
   /** 默认开始时间 */
   static readonly DEFAULT_RUN_HOUR: number = 8;
   static readonly DEFAULT_RUN_MINUTE: number = 0;
@@ -63,7 +68,7 @@ export class AppConfig {
 
   /**
    * 鸿蒙端维护者署名。
-   * 与 CREDITS 分开：CREDITS 的四人名单四端一致，鸿蒙端维护者只在鸿蒙端展示。
+   * 与 CREDITS 分开：CREDITS 的三人名单四端一致，鸿蒙端维护者只在鸿蒙端展示。
    */
   static readonly HARMONYOS_CREDITS: string = '鸿蒙版维护：Github@AetherWish';
 }

@@ -7,6 +7,7 @@ import { LoginPage } from '../pages/Login';
 import { RouteDesignPage } from '../pages/RouteDesign';
 import { AboutPage } from '../pages/About';
 import { SemesterPage } from '../pages/Semester';
+import { GoRunPage } from '../pages/GoRun';
 import { MainViewModel } from '../viewmodel/MainViewModel';
 import { LogLevel } from '../viewmodel/TaskModels';
 import { AppConfig } from '../config/AppConfig';
@@ -247,6 +248,13 @@ struct Index {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
       this.ActionIcon(
+        $r('sys.symbol.figure_run'),
+        '去跑步',
+        (): void => {
+          this.pathStack.pushPathByName('GoRun', null);
+        }
+      )
+      this.ActionIcon(
         $r('sys.symbol.calendar'),
         '学期日历',
         (): void => {
@@ -286,6 +294,8 @@ struct Index {
       AboutPage()
     } else if (name === 'Semester') {
       SemesterPage()
+    } else if (name === 'GoRun') {
+      GoRunPage({ navStack: this.pathStack })
     }
   }
 

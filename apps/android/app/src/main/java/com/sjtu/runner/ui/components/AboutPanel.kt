@@ -80,7 +80,12 @@ fun AboutPanel(modifier: Modifier = Modifier) {
                 )
             }
             Text(
-                "安卓客户端 · Kotlin 与 Jetpack Compose",
+                "Android · Kotlin · Jetpack Compose · Material 3",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "面向上海交通大学校园跑的研究与学习工具。离线生成并预览轨迹，登录后按计划上传。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -98,7 +103,7 @@ fun AboutPanel(modifier: Modifier = Modifier) {
                     is UpdateResult.UpToDate -> "已是最新版本 ${current.latestTag}"
                     is UpdateResult.UpdateAvailable -> "发现新版本 ${current.latest.tag}"
                     is UpdateResult.Failed -> "检查更新失败：${current.reason}"
-                    null -> "尚未检查更新。"
+                    null -> "按需检查更新，启动时不请求网络。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = when (result) {
@@ -121,12 +126,17 @@ fun AboutPanel(modifier: Modifier = Modifier) {
                     }
                 }
             }
+            Text(
+                "检查更新只读取 GitHub Releases，不会自动下载或安装。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             SectionDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LinkButton(icon = Icons.Outlined.Code, label = "仓库") {
+                LinkButton(icon = Icons.Outlined.Code, label = "GitHub") {
                     openUrl(context, AppConfig.GITHUB_REPO_URL)
                 }
-                LinkButton(icon = Icons.AutoMirrored.Outlined.OpenInNew, label = "水源") {
+                LinkButton(icon = Icons.AutoMirrored.Outlined.OpenInNew, label = "水源社区") {
                     openUrl(context, AppConfig.SHUIYUAN_TOPIC_URL)
                 }
                 val latest = (result as? UpdateResult.UpdateAvailable)?.latest
@@ -138,9 +148,12 @@ fun AboutPanel(modifier: Modifier = Modifier) {
             }
         }
 
-        SectionCard(title = "使用说明", icon = Icons.Outlined.Info) {
+        SectionCard(title = "使用须知与隐私", icon = Icons.Outlined.Info) {
             Text(
-                AppConfig.DISCLAIMER_TEXT,
+                "• 请遵守学校规定，不得将本软件用于伪造运动数据或规避体育锻炼要求。\n" +
+                    "• 开始任务前先预览实际轨迹，确认距离、起终点与路线连续性。\n" +
+                    "• 路线预览与自定义路线规划默认使用国内高德地图在线底图，不可用时自动切换 OpenStreetMap；内置路线不可删除。\n" +
+                    "• 账号、密码与会话凭据仅在本地使用或保存在内存中，不会上传至第三方服务器。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -155,7 +168,8 @@ private fun LinkButton(
     onClick: () -> Unit
 ) {
     OutlinedButton(onClick = onClick) {
-        Icon(icon, null, modifier = Modifier.padding(end = 6.dp))
+        Icon(icon, null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(label)
     }
 }

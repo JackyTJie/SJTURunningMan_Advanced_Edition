@@ -660,11 +660,6 @@ md-elevated-card.surface-card {
   align-items: start;
 }
 
-/* 距离控件比输入框高；把次数框的说明文字下移，与距离说明同一基线。 */
-.plan-card .runs-field {
-  --md-outlined-field-supporting-text-top-space: 16px;
-}
-
 .time-field {
   min-width: 0;
   cursor: pointer;
@@ -682,25 +677,81 @@ md-elevated-card.surface-card {
 
 .distance-field {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.distance-heading {
+.distance-field.is-disabled {
+  opacity: 0.6;
+}
+
+.distance-box {
+  position: relative;
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  height: 56px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: transparent;
+  transition:
+    border-color var(--app-motion-duration-short) var(--app-motion-standard),
+    box-shadow var(--app-motion-duration-short) var(--app-motion-standard),
+    background-color var(--app-motion-duration-short) var(--app-motion-standard);
+}
+
+.distance-field:not(.is-disabled) .distance-box:hover {
+  border-color: var(--md-sys-color-on-surface);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 3%, transparent);
+}
+
+.distance-field:not(.is-disabled) .distance-box:focus-within {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+}
+
+.distance-floating-label {
+  position: absolute;
+  top: -8px;
+  left: 10px;
+  padding: 0 4px;
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: var(--md-sys-typescale-body-small-line-height);
+  pointer-events: none;
+  transition: color var(--app-motion-duration-short) var(--app-motion-standard);
+}
+
+.distance-field:not(.is-disabled) .distance-box:focus-within .distance-floating-label {
+  color: var(--md-sys-color-primary);
+}
+
+.distance-box-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  font-size: var(--md-sys-typescale-body-medium-size);
-  line-height: var(--md-sys-typescale-body-medium-line-height);
+  width: 100%;
+  min-width: 0;
 }
 
 .distance-value {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 72%, transparent);
   color: var(--md-sys-color-primary);
-  font-weight: var(--md-sys-typescale-label-large-weight);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: 1.15;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .distance-field m-slider {
   display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
 }
 
@@ -712,9 +763,202 @@ md-elevated-card.surface-card {
 }
 
 .distance-support {
+  margin-top: 4px;
+  padding-left: 16px;
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--md-sys-typescale-body-small-size);
   line-height: var(--md-sys-typescale-body-small-line-height);
+}
+
+/* 动态配速区间滑块（与主色调一致的中性底衬 + 淡蓝 → 深蓝渐变轨道） */
+.pace-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 11px;
+  border-radius: var(--md-sys-shape-corner-medium);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container);
+  transition:
+    border-color var(--app-motion-duration-short) var(--app-motion-standard),
+    box-shadow var(--app-motion-duration-short) var(--app-motion-standard),
+    background-color var(--app-motion-duration-short) var(--app-motion-standard);
+}
+
+.pace-card:not(.is-disabled):hover {
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, var(--md-sys-color-outline-variant));
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.pace-card.is-dragging {
+  border-color: var(--md-sys-color-primary);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent);
+}
+
+.pace-card.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.pace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pace-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pace-label {
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: var(--md-sys-typescale-body-medium-line-height);
+  font-weight: 500;
+}
+
+.pace-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: var(--md-sys-typescale-label-small-size);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pace-readout {
+  color: var(--md-sys-color-primary);
+  font-size: var(--md-sys-typescale-title-small-size);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.pace-readout small {
+  margin-left: 2px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-small-size);
+  font-weight: 500;
+}
+
+.pace-track-wrap {
+  position: relative;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.pace-track-bg {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, var(--md-sys-color-surface-container-highest));
+}
+
+.pace-track-active {
+  position: absolute;
+  height: 7px;
+  border-radius: var(--md-sys-shape-corner-full);
+  pointer-events: none;
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
+  transition: box-shadow var(--app-motion-duration-short) var(--app-motion-standard);
+}
+
+.pace-card.is-dragging .pace-track-active {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent);
+}
+
+.pace-thumb {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  background: var(--pace-mid);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.26), 0 0 0 2px var(--md-sys-color-surface-container-lowest);
+  transition:
+    transform var(--app-motion-duration-short) var(--app-motion-standard),
+    box-shadow var(--app-motion-duration-short) var(--app-motion-standard);
+}
+
+.pace-thumb-slow {
+  background: var(--pace-slow);
+}
+
+.pace-thumb-fast {
+  background: var(--pace-fast);
+}
+
+.pace-thumb:hover {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+.pace-thumb:focus-visible {
+  outline: none;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.26),
+    0 0 0 2px var(--md-sys-color-surface-container-lowest),
+    0 0 0 5px color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent);
+}
+
+.pace-thumb.is-active {
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(1.2);
+  box-shadow:
+    0 2px 8px color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent),
+    0 0 0 2.5px var(--md-sys-color-surface-container-lowest),
+    0 0 0 6px color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+}
+
+.pace-thumb-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0.94;
+}
+
+.pace-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-small-size);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.pace-scale-fast {
+  color: var(--md-sys-color-primary);
+  font-weight: 500;
+}
+
+.pace-meta {
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.9;
 }
 
 .switch-field {
@@ -1137,6 +1381,11 @@ md-elevated-card.surface-card {
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.calendar-footer-switch {
+  flex: 0 0 auto;
+  padding-top: 4px;
 }
 
 .calendar {
@@ -1687,6 +1936,29 @@ md-dialog {
 .login-dialog {
   /* 官方 md-dialog 的 560px 上限放不下「登录方式 + 错误提示」，这里按内容放宽。 */
   max-height: min(640px, calc(100% - 48px));
+}
+
+.planner-dialog {
+  width: min(1040px, calc(100vw - 48px));
+  max-width: min(1040px, calc(100vw - 48px));
+  max-height: min(760px, calc(100vh - 48px));
+}
+
+.planner-dialog-body {
+  width: min(992px, calc(100vw - 96px));
+  height: min(580px, calc(100vh - 200px));
+  min-height: 440px;
+  border-radius: var(--md-sys-shape-corner-medium);
+  overflow: hidden;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container);
+}
+
+.planner-dialog-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
 
 .login-fields {

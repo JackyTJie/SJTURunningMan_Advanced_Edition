@@ -132,51 +132,32 @@ fn serve(
                 .map(|html| (name.to_string(), html))
         });
     match page {
-        // 只有预览页会被应用以 iframe 嵌入；规划器仍在独立浏览器窗口中打开。
+        // 预览页与规划器均以受限 iframe 嵌在应用窗口内，不再放行外部站点框架。
         Some((name, html)) => respond(stream, 200, &html, head, Some(name.as_str())),
         None => respond(stream, 404, "Not found", head, None),
     }
 }
 
-/// 预览页只加载 Leaflet 与 OpenStreetMap 瓦片，因此不需要百度域名或 'unsafe-eval'。
-const OSM_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
-script-src 'unsafe-inline' https://unpkg.com; \
-style-src 'unsafe-inline' https://unpkg.com; \
-img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org; \
-font-src https://unpkg.com; \
+/// 预览页与规划器仅加载 Leaflet 多源镜像与高德/OSM 地图瓦片，几何拟合完全本地离线计算，
+/// 不发起外部业务请求，也不放行百度域名或 'unsafe-eval'。
+const MAP_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
+script-src 'unsafe-inline' https://registry.npmmirror.com https://cdn.bootcdn.net https://unpkg.com; \
+style-src 'unsafe-inline' https://registry.npmmirror.com https://cdn.bootcdn.net https://unpkg.com; \
+img-src 'self' data: https://webrd01.is.autonavi.com https://webrd02.is.autonavi.com https://webrd03.is.autonavi.com https://webrd04.is.autonavi.com https://tile.openstreetmap.org https://registry.npmmirror.com https://cdn.bootcdn.net https://unpkg.com; \
+font-src https://registry.npmmirror.com https://cdn.bootcdn.net https://unpkg.com; \
 base-uri 'none'; form-action 'none'";
 
-/// 规划器仍默认百度、可切 OpenStreetMap。百度 BMap 会继续加载 bdimg / bdstatic
-/// 下的脚本、样式、图片和瓦片，并在初始化时使用 eval，因此需要额外放行
-/// 'unsafe-eval' 与百度域名；表单提交和跨站读取仍保持关闭。
-const PLANNER_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
-script-src 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://api.map.baidu.com https://*.baidu.com \
-https://*.bdimg.com https://*.bdstatic.com http://api.map.baidu.com http://*.baidu.com \
-http://*.bdimg.com http://*.bdstatic.com; \
-style-src 'unsafe-inline' https://unpkg.com https://api.map.baidu.com https://*.baidu.com \
-https://*.bdimg.com https://*.bdstatic.com; \
-img-src 'self' data: https://unpkg.com https://tile.openstreetmap.org https://api.map.baidu.com \
-https://*.baidu.com https://*.bdimg.com https://*.bdstatic.com http://*.baidu.com \
-http://*.bdimg.com http://*.bdstatic.com; \
-font-src https://unpkg.com https://api.map.baidu.com https://*.baidu.com https://*.bdimg.com \
-https://*.bdstatic.com; \
-connect-src https://api.map.baidu.com https://*.baidu.com https://*.bdimg.com \
-https://*.bdstatic.com http://api.map.baidu.com http://*.baidu.com http://*.bdimg.com \
-http://*.bdstatic.com; \
-base-uri 'none'; form-action 'none'";
-
-/// 预览页要嵌进应用 WebView。Windows 上是 http(s)://tauri.localhost，其余平台
+/// 地图页面要嵌进应用 WebView。Windows 上是 http(s)://tauri.localhost，其余平台
 /// 是 tauri://localhost，开发时是 Vite 的 localhost:1420；除此之外不允许被框。
 const PREVIEW_FRAME_ANCESTORS: &str = "'self' tauri://localhost http://tauri.localhost \
 https://tauri.localhost http://localhost:1420";
 
 fn content_security_policy(name: Option<&str>) -> String {
     match name {
-        Some("preview") => {
-            format!("{OSM_CONTENT_SECURITY_POLICY}; frame-ancestors {PREVIEW_FRAME_ANCESTORS}")
+        Some("preview" | "planner") => {
+            format!("{MAP_CONTENT_SECURITY_POLICY}; frame-ancestors {PREVIEW_FRAME_ANCESTORS}")
         }
-        Some(_) => format!("{PLANNER_CONTENT_SECURITY_POLICY}; frame-ancestors 'none'"),
-        None => format!("{OSM_CONTENT_SECURITY_POLICY}; frame-ancestors 'none'"),
+        _ => format!("{MAP_CONTENT_SECURITY_POLICY}; frame-ancestors 'none'"),
     }
 }
 
@@ -227,20 +208,22 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200"));
         assert!(response.contains("Referrer-Policy: strict-origin-when-cross-origin\r\n"));
         assert!(response.contains("Content-Security-Policy: default-src 'none';"));
-        assert!(response.contains("script-src 'unsafe-inline' 'unsafe-eval'"));
-        assert!(response.contains("https://api.map.baidu.com"));
-        assert!(response.contains("https://*.bdimg.com"));
-        assert!(response.contains("https://*.bdstatic.com"));
-        assert!(response.contains("connect-src https://api.map.baidu.com"));
-        assert!(!response.contains("connect-src 'none'"));
+        assert!(response.contains("script-src 'unsafe-inline' https://registry.npmmirror.com https://cdn.bootcdn.net https://unpkg.com"));
+        assert!(!response.contains("overpass-api.de"));
+        assert!(!response.contains("api.map.baidu.com"));
+        assert!(!response.contains("bdimg.com"));
+        assert!(!response.contains("'unsafe-eval'"));
         assert!(response.contains("base-uri 'none'"));
         assert!(response.contains("form-action 'none'"));
-        assert!(response.contains("frame-ancestors 'none'"));
+        assert!(response.contains("frame-ancestors 'self' tauri://localhost"));
+        assert!(!response.contains("frame-ancestors 'none'"));
         assert!(!response.contains("Access-Control-Allow-Origin"));
         assert!(response.ends_with("<html>规划</html>"));
         assert!(request(&server, "GET", url.path(), "outside.invalid").starts_with("HTTP/1.1 403"));
         for path in ["/", "/preview", "/../settings.json", "/route-preview.html"] {
-            assert!(request(&server, "GET", path, &host).starts_with("HTTP/1.1 404"));
+            let not_found = request(&server, "GET", path, &host);
+            assert!(not_found.starts_with("HTTP/1.1 404"));
+            assert!(not_found.contains("frame-ancestors 'none'"));
         }
         assert!(server
             .publish("../settings.json", "private".into())
@@ -248,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_page_uses_osm_only_and_can_only_be_framed_by_the_app() {
+    fn preview_page_allows_amap_with_osm_fallback_and_can_only_be_framed_by_the_app() {
         let server = MapServer::start().unwrap();
         let url = server
             .publish("preview", "<html>路线</html>".into())
@@ -258,7 +241,10 @@ mod tests {
         let response = request(&server, "GET", url.path(), &host);
         assert!(response.starts_with("HTTP/1.1 200"));
         assert!(response.contains("Content-Security-Policy: default-src 'none';"));
+        assert!(response.contains("https://registry.npmmirror.com"));
+        assert!(response.contains("https://cdn.bootcdn.net"));
         assert!(response.contains("https://unpkg.com"));
+        assert!(response.contains("https://webrd01.is.autonavi.com"));
         assert!(response.contains("https://tile.openstreetmap.org"));
         assert!(!response.contains("api.map.baidu.com"));
         assert!(!response.contains("bdimg.com"));

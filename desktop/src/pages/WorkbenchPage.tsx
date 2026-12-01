@@ -1,12 +1,13 @@
 import { MIN_DISTANCE_KM, MAX_DISTANCE_KM } from '../lib/distance';
+import { formatPace } from '../lib/pace';
 import { routeDisplayName } from '../lib/routeName';
 import type { CalendarWeek, PreviewMapResult, PreviewView, RouteDetail, RouteView } from '../lib/backend';
 import { RoutePreviewCard } from '../components/RoutePreviewCard';
 import { SelectField, type SelectOption } from '../components/SelectField';
-import { SwitchField } from '../components/SwitchField';
 import { TextField } from '../components/TextField';
 import { TimeField } from '../components/TimeField';
 import { DistanceSlider } from '../components/DistanceSlider';
+import { PaceRangeSlider } from '../components/PaceRangeSlider';
 import { DateField } from '../components/DateField';
 import { formatClock12 } from '../lib/time';
 
@@ -15,13 +16,15 @@ export interface WorkbenchProps {
   onRunsChange: (value: string) => void;
   distance: string;
   onDistanceChange: (value: string) => void;
+  paceMin: number;
+  paceMax: number;
+  onPaceChange: (paceMin: number, paceMax: number) => void;
+  dark: boolean;
   date: string;
   weeks: CalendarWeek[];
   onDateChange: (value: string) => void;
   time: string;
   onTimeChange: (value: string) => void;
-  skipExisting: boolean;
-  onSkipExistingChange: (value: boolean) => void;
   routes: RouteView[];
   routeName: string;
   onRouteChange: (name: string) => void;
@@ -38,8 +41,8 @@ function endDateLabel(value: string): string | null {
   return `${Number(match[2])}月${Number(match[3])}日`;
 }
 
-/** 把当前四项参数翻译成一句人话，让用户在开始前就能确认这次计划。 */
-function planSummary(runs: string, distance: string, date: string, time: string) {
+/** 把当前参数翻译成一句人话，让用户在开始前就能确认这次计划。 */
+function planSummary(runs: string, distance: string, date: string, time: string, paceMin: number, paceMax: number) {
   const count = Number(runs);
   const km = Number(distance);
   const countOk = Number.isInteger(count) && count >= 1 && count <= 30;
@@ -47,7 +50,7 @@ function planSummary(runs: string, distance: string, date: string, time: string)
 
   const title =
     countOk && distanceOk
-      ? `${count} 次 · 合计 ${(count * km).toFixed(1)} km`
+      ? `${count} 次 · 合计 ${(count * km).toFixed(1)} km · ${formatPace(paceMin)}–${formatPace(paceMax)}`
       : '填写完整后显示合计';
 
   const end = endDateLabel(date);
@@ -67,7 +70,7 @@ export function WorkbenchPage(props: WorkbenchProps) {
     value: route.name,
     label: `${routeDisplayName(route.name)} · ${route.distanceKm.toFixed(2)} km`,
   }));
-  const summary = planSummary(props.runs, props.distance, props.date, props.time);
+  const summary = planSummary(props.runs, props.distance, props.date, props.time, props.paceMin, props.paceMax);
 
   return (
     <div className="workbench-grid">
@@ -115,12 +118,13 @@ export function WorkbenchPage(props: WorkbenchProps) {
               />
             </div>
 
-            <SwitchField
-              label="跳过已有记录的日期"
-              supportingText="已有记录的日期会前移，条数不变"
-              checked={props.skipExisting}
-              onCheckedChange={props.onSkipExistingChange}
+            <PaceRangeSlider
+              paceMin={props.paceMin}
+              paceMax={props.paceMax}
+              distanceKm={Number(props.distance)}
+              dark={props.dark}
               disabled={props.busy}
+              onChange={props.onPaceChange}
             />
 
             <div className="plan-section-head">

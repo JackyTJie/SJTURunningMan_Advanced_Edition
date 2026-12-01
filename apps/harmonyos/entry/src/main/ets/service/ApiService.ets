@@ -69,9 +69,13 @@ export class ApiService {
    */
   async getUid(): Promise<string | null> {
     const cookie = CookieService.getCookie('https://pe.sjtu.edu.cn');
-    hilog.info(0x0000, ApiService.TAG, 'cookies for pe.sjtu.edu.cn: %{public}s', cookie);
 
-    const header: Record<string, string> = { 'User-Agent': 'okhttp/4.10.0' };
+    const header: Record<string, string> = {
+      'User-Agent': ApiService.APP_USER_AGENT,
+      'Accept': 'application/json, text/plain, */*',
+      'X-Requested-With': 'edu.sjtu.infoplus.taskcenter',
+      'Referer': `https://${AppConfig.HOST}/phone/`
+    };
     if (cookie.length > 0) {
       header['Cookie'] = cookie;
     }
@@ -87,8 +91,7 @@ export class ApiService {
         readTimeout: 15000
       });
       const body = resp.result as string;
-      hilog.info(0x0000, ApiService.TAG, 'Raw response body: %{public}s', body);
-      hilog.info(0x0000, ApiService.TAG, 'Response code: %{public}d', resp.responseCode);
+      hilog.info(0x0000, ApiService.TAG, 'getUid response code: %{public}d', resp.responseCode);
 
       // 仅精准匹配 jAccount 登录页特征
       if (ApiService.isJAccountLoginPage(body) || resp.responseCode === 302 || resp.responseCode === 403) {
@@ -286,13 +289,37 @@ export class ApiService {
    * 上传跑步数据
    * 迁移自 ApiService.upload(): POST JSON payload，Authorization 携带 uid（与 Android 一致）
    */
+  private static isUploadAccepted(value: Object | undefined): boolean {
+    if (value === undefined || value === null) {
+      return false;
+    }
+    if (typeof value === 'boolean') {
+      return value as boolean;
+    }
+    if (typeof value === 'number') {
+      return (value as number) !== 0;
+    }
+    if (typeof value === 'string') {
+      return (value as string).length > 0;
+    }
+    if (Array.isArray(value)) {
+      return (value as Object[]).length > 0;
+    }
+    if (typeof value === 'object') {
+      return Object.keys(value).length > 0;
+    }
+    return false;
+  }
+
   async upload(authToken: string, payload: PayloadItem[]): Promise<UploadResult> {
     const cookie = CookieService.getCookie('https://pe.sjtu.edu.cn');
     const json = JSON.stringify(payload);
 
     const header: Record<string, string> = {
       'Authorization': authToken,
-      'Content-Type': 'application/json; charset=utf-8'
+      'Content-Type': 'application/json; charset=utf-8',
+      'Accept-Encoding': 'gzip',
+      'User-Agent': 'okhttp/4.10.0'
     };
     if (cookie.length > 0) {
       header['Cookie'] = cookie;
@@ -311,10 +338,7 @@ export class ApiService {
       });
       const respBody = resp.result as string;
       hilog.info(0x0000, ApiService.TAG, 'Upload response code: %{public}d', resp.responseCode);
-      hilog.info(0x0000, ApiService.TAG, 'Upload response body: %{public}s',
-        respBody.substring(0, Math.min(200, respBody.length)));
 
-      // 检测是否因 cookie 过期导致上传失败（复用 jAccount 登录页判断）
       if (ApiService.isJAccountLoginPage(respBody) || resp.responseCode === 403 || resp.responseCode === 401) {
         hilog.info(0x0000, ApiService.TAG, '上传失败，可能cookie已过期');
         return new UploadResult(false, 'cookie已过期，需要重新登录', true);
@@ -322,20 +346,12 @@ export class ApiService {
 
       try {
         const resMap = JSON.parse(respBody) as Record<string, Object>;
-        let code = -1;
-        const rawCode = resMap['code'];
-        if (typeof rawCode === 'number') {
-          code = rawCode as number;
-        } else if (typeof rawCode === 'string') {
-          code = parseInt(rawCode as string);
-          if (isNaN(code)) {
-            code = -1;
-          }
-        }
-        const message = resMap['message'] !== undefined ? String(resMap['message']) : '未知错误';
-        return new UploadResult(code === 0, message, false);
+        const codeZero = ApiService.isCodeZero(resMap['code']);
+        const accepted = ApiService.isUploadAccepted(resMap['data']);
+        const message = resMap['message'] !== undefined ? String(resMap['message']) : '上传未成功';
+        return new UploadResult(codeZero && accepted, codeZero && accepted ? message : `上传未成功（code=${String(resMap['code'] ?? '未知')}）`, false);
       } catch (e) {
-        return new UploadResult(false, respBody, false);
+        return new UploadResult(false, '服务器返回了无法解析的数据', false);
       }
     } catch (e) {
       const err = e as BusinessError;

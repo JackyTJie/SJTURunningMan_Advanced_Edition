@@ -8,11 +8,11 @@
 
 | 平台 | 版本 | 文档 | 适用场景 |
 | --- | --- | --- | --- |
-| 电脑版（Windows / macOS / Linux） | `v4.5.0` | [desktop.md](./desktop.md) | 桌面图形界面，功能最全，带路线预览 |
-| macOS 安装与首次打开 | `v4.5.0` | [macos.md](./macos.md) | DMG 安装、Gatekeeper 拦截的处理 |
-| 安卓 | `4.5.0` | [android.md](./android.md) | 手机一键跑步，安装 APK 即用 |
-| iOS | `4.5.0` | [ios.md](./ios.md) | iPhone，需自行用 Xcode 编译安装 |
-| 鸿蒙 NEXT | `4.5.0` | [harmonyos.md](./harmonyos.md) | 华为鸿蒙设备，需 HAP 调试安装 |
+| 电脑版（Windows / macOS / Linux） | `v4.5.1` | [desktop.md](./desktop.md) | 桌面图形界面，功能最全，带路线预览 |
+| macOS 安装与首次打开 | `v4.5.1` | [macos.md](./macos.md) | DMG 安装、Gatekeeper 拦截的处理 |
+| 安卓 | `4.5.1` | [android.md](./android.md) | 手机一键跑步，安装 APK 即用 |
+| iOS | `4.5.1` | [ios.md](./ios.md) | iPhone，需自行用 Xcode 编译安装 |
+| 鸿蒙 NEXT | `4.5.1` | [harmonyos.md](./harmonyos.md) | 华为鸿蒙设备，需 HAP 调试安装 |
 
 ## 通用主题
 
@@ -42,7 +42,7 @@ SJTURunningMan_Advanced_Edition/
 ├── Cargo.toml              桌面 Cargo workspace（版本号在 desktop/src-tauri/Cargo.toml）
 ├── assets/                 图标、内置路线（assets/Routes/）
 ├── build_windows.ps1       Windows 打包脚本
-├── route_planner.html      电脑版路线规划器（默认百度，可切 OpenStreetMap）
+├── route_planner.html      电脑版应用内路线规划器（默认高德，可自动降级 OpenStreetMap）
 ├── apps/
 │   ├── android/            安卓工程（Kotlin / Jetpack Compose）
 │   ├── ios/                iOS 工程（Swift / SwiftUI）

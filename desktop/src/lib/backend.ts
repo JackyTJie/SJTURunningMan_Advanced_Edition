@@ -24,6 +24,9 @@ export interface SettingsView {
   time: string;
   route: string;
   skipExisting: boolean;
+  smartFit: boolean;
+  paceMinS: number;
+  paceMaxS: number;
 }
 
 export interface RouteView {
@@ -118,6 +121,7 @@ export interface PlanView {
 export interface StatsPayload {
   km: string;
   percent: string;
+  remainingKm: number | null;
   weeks: CalendarWeek[] | null;
   runDays: number;
   plan: PlanView | null;
@@ -138,10 +142,6 @@ export interface TaskStarted {
   truncated: boolean;
 }
 
-export interface MapOpenResult {
-  notice: string | null;
-}
-
 export interface PreviewMapResult {
   url: string;
   notice: string | null;
@@ -153,6 +153,9 @@ export interface PreviewRequest {
   date: string;
   time: string;
   route: string;
+  smartFit: boolean;
+  paceMinS: number;
+  paceMaxS: number;
 }
 
 export interface SettingsInput {
@@ -162,6 +165,9 @@ export interface SettingsInput {
   time: string;
   route: string;
   skipExisting: boolean;
+  smartFit: boolean;
+  paceMinS: number;
+  paceMaxS: number;
 }
 
 export interface TaskRequest extends PreviewRequest {
@@ -184,10 +190,12 @@ export const backend = {
   selectRoute: (name: string) => call<RouteDetail>('select_route', { name }),
   previewRoute: (request: PreviewRequest) => call<PreviewView>('preview_route', { request }),
   importRoute: (path: string) => call<RouteListResult>('import_route', { path }),
+  savePlannedRoute: (name: string, points: Point[]) =>
+    call<RouteListResult>('save_planned_route', { name, points }),
   deleteRoute: (name: string) => call<RouteListResult>('delete_route', { name }),
   saveSettings: (settings: SettingsInput) => call<void>('save_settings', { settings }),
   previewMap: (request: PreviewRequest) => call<PreviewMapResult>('preview_map', { request }),
-  openPlanner: () => call<MapOpenResult>('open_planner'),
+  openPlanner: () => call<PreviewMapResult>('open_planner'),
   openExternal: (kind: 'shuiyuan' | 'project') => call<void>('open_external', { kind }),
   prepareLogin: () => call<LoginPreparation>('prepare_login'),
   prepareQrLogin: () => call<QrPreparation>('prepare_qr_login'),

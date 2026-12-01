@@ -9,6 +9,12 @@ use std::{
 pub const MIN_DISTANCE_KM: f64 = 1.2;
 pub const MAX_DISTANCE_KM: f64 = 5.0;
 
+/// 动态配速区间边界（秒/公里）：3'00"–9'00"/km，默认 4'30"–6'00"/km。
+pub const MIN_PACE_SEC: u32 = 180;
+pub const MAX_PACE_SEC: u32 = 540;
+pub const DEFAULT_PACE_MIN_SEC: u32 = 270;
+pub const DEFAULT_PACE_MAX_SEC: u32 = 360;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -17,10 +23,16 @@ pub struct Settings {
     pub distance: String,
     pub time: String,
     pub route: String,
-    /// 上传时跳过学期日历里已有记录的日期。
+    /// 上传时跳过学期日历里已有记录的日期（默认开启）。
     pub skip_existing: bool,
+    /// 生成与预览前自动对路线做本地几何智能拟合（操场跑道椭圆拟合 / 道路转弯圆角补点）。
+    pub smart_fit: bool,
     /// 记录当前的次数 / 距离是客户端按学期缺口自动填的，不是用户手改的。
     pub plan_auto: bool,
+    /// 动态配速区间下界（最快配速，秒/公里）。
+    pub pace_min_s: u32,
+    /// 动态配速区间上界（最慢配速，秒/公里）。
+    pub pace_max_s: u32,
 }
 
 impl Default for Settings {
@@ -32,7 +44,10 @@ impl Default for Settings {
             time: "08:00:00".into(),
             route: "default".into(),
             skip_existing: true,
+            smart_fit: false,
             plan_auto: false,
+            pace_min_s: DEFAULT_PACE_MIN_SEC,
+            pace_max_s: DEFAULT_PACE_MAX_SEC,
         }
     }
 }
@@ -62,6 +77,10 @@ pub fn load(dir: &Path) -> Result<Settings, String> {
                 Some(value) => value.clamp(MIN_DISTANCE_KM, MAX_DISTANCE_KM).to_string(),
                 None => Settings::default().distance,
             };
+            let p_min = settings.pace_min_s.clamp(MIN_PACE_SEC, MAX_PACE_SEC);
+            let p_max = settings.pace_max_s.clamp(MIN_PACE_SEC, MAX_PACE_SEC);
+            settings.pace_min_s = p_min.min(p_max);
+            settings.pace_max_s = p_min.max(p_max);
             Ok(settings)
         }
         Err(_) => {
@@ -90,10 +109,30 @@ pub struct RunConfig {
     pub distance_km: f64,
     pub date: NaiveDate,
     pub time: NaiveTime,
+    pub pace_min_s: u32,
+    pub pace_max_s: u32,
 }
 
 impl RunConfig {
     pub fn parse(runs: &str, distance: &str, date: &str, time: &str) -> Result<Self, String> {
+        Self::parse_with_pace(
+            runs,
+            distance,
+            date,
+            time,
+            DEFAULT_PACE_MIN_SEC,
+            DEFAULT_PACE_MAX_SEC,
+        )
+    }
+
+    pub fn parse_with_pace(
+        runs: &str,
+        distance: &str,
+        date: &str,
+        time: &str,
+        pace_min_s: u32,
+        pace_max_s: u32,
+    ) -> Result<Self, String> {
         let runs: u32 = runs
             .trim()
             .parse()
@@ -107,6 +146,12 @@ impl RunConfig {
             .map_err(|_| "距离应为数字，单位 km")?;
         if !(MIN_DISTANCE_KM..=MAX_DISTANCE_KM).contains(&distance_km) {
             return Err("距离应在 1.20–5.00 km 之间".into());
+        }
+        if !(MIN_PACE_SEC..=MAX_PACE_SEC).contains(&pace_min_s)
+            || !(MIN_PACE_SEC..=MAX_PACE_SEC).contains(&pace_max_s)
+            || pace_min_s > pace_max_s
+        {
+            return Err("动态配速区间应在 3'00\"–9'00\"/km 之间".into());
         }
         let date_text = date.trim();
         if date_text.len() != 10 {
@@ -131,6 +176,8 @@ impl RunConfig {
             distance_km,
             date,
             time,
+            pace_min_s,
+            pace_max_s,
         })
     }
 }

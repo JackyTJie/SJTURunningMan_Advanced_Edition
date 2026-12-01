@@ -2,17 +2,17 @@
 //  MainView.swift
 //  SJTURunningMan
 //
-//  主界面：四个页面 —— 工作台 / 路线 / 任务日志 / 关于软件。
+//  主界面：四个页面 —— 工作台 / 路线 / 任务日志 / 去跑步（关于软件由右上角 i 打开）。
 //  卡片与按钮采用 iOS 26/27 Liquid Glass 外观。
 //
 
 import SwiftUI
 
 private let navTabs: [LiquidTabItem] = [
-    LiquidTabItem(id: 0, title: "工作台", systemImage: "figure.run"),
+    LiquidTabItem(id: 0, title: "工作台", systemImage: "slider.horizontal.3"),
     LiquidTabItem(id: 1, title: "路线", systemImage: "map"),
     LiquidTabItem(id: 2, title: "任务日志", systemImage: "terminal"),
-    LiquidTabItem(id: 3, title: "关于软件", systemImage: "info.circle")
+    LiquidTabItem(id: 3, title: "去跑步", systemImage: "figure.run")
 ]
 
 struct MainView: View {
@@ -22,10 +22,12 @@ struct MainView: View {
 
     // 弹窗与导航
     @State private var tab = 0
+    @State private var showAbout = false
     @State private var showLogin = false
     @State private var showRouteDesign = false
     @State private var showDatePicker = false
     @State private var showCommitment = false
+    @State private var showExcessConfirm = false
     @State private var routeToDelete: RouteInfo?
 
     // 任务参数
@@ -54,7 +56,16 @@ struct MainView: View {
     private var daysLabel: String { showCustomDays ? "自定义" : "\(days)" }
 
     private var config: RunConfig {
-        RunConfig(days: days, distanceKm: distanceKm, hour: hour, minute: minute, second: second, startDate: startDate)
+        RunConfig(
+            days: days,
+            distanceKm: distanceKm,
+            hour: hour,
+            minute: minute,
+            second: second,
+            startDate: startDate,
+            paceMinSec: viewModel.paceMinSec,
+            paceMaxSec: viewModel.paceMaxSec
+        )
     }
 
     var body: some View {
@@ -67,7 +78,7 @@ struct MainView: View {
                         tabPage(for: 0) { workbenchTab }
                         tabPage(for: 1) { routesTab }
                         tabPage(for: 2) { logsTab }
-                        tabPage(for: 3) { AboutPanel() }
+                        tabPage(for: 3) { goRunTab }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                 }
@@ -111,6 +122,34 @@ struct MainView: View {
         .sheet(isPresented: $showDatePicker) {
             DatePickerSheet(date: $startDate)
         }
+        .sheet(isPresented: $showAbout) {
+            NavigationStack {
+                ScrollView {
+                    AboutPanel()
+                        .padding(16)
+                }
+                .background(AppTheme.background)
+                .navigationTitle("关于软件")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") {
+                            showAbout = false
+                        }
+                    }
+                }
+            }
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $viewModel.goRunActive) {
+            GoRunView(viewModel: viewModel)
+        }
+        #else
+        .sheet(isPresented: $viewModel.goRunActive) {
+            GoRunView(viewModel: viewModel)
+                .frame(minWidth: 420, minHeight: 720)
+        }
+        #endif
     }
 
     // MARK: - 背景与工具栏
@@ -142,7 +181,16 @@ struct MainView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                showAbout = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(AppTheme.onSurface)
+            }
+            .accessibilityLabel("关于软件")
+
             Button {
                 showLogin = true
             } label: {
@@ -178,7 +226,7 @@ struct MainView: View {
             stats: [
                 StatItem("次数", "\(days)"),
                 StatItem("距离", String(format: "%.1f km", distanceKm)),
-                StatItem("时间", String(format: "%02d:%02d:%02d", hour, minute, second))
+                StatItem("配速", "\(formatPaceSec(viewModel.paceMinSec))–\(formatPaceSec(viewModel.paceMaxSec))")
             ]
         )
         SemesterCard(
@@ -190,6 +238,37 @@ struct MainView: View {
             reloginBanner
         }
         settingsSection
+        DisclaimerNotice()
+    }
+
+    // MARK: - 去跑步
+
+    @ViewBuilder
+    private var goRunTab: some View {
+        SectionCard(
+            title: "去跑步",
+            icon: "figure.run",
+            supporting: "实时 GPS 记录，结束后可上传或存为路线",
+            elevated: true
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(String(format: "• 达标要求：单次 ≥ %.2f km，配速 3'00\"–9'00\"/km", AppConfig.minDistanceKm))
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Text("• 仅在跟跑时使用前台定位；支持暂停、继续与长按结束，结束后可选择上传（\(viewModel.loggedIn ? "已登录" : "可先跑完再登录")）或保存为路线")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Button {
+                    viewModel.openGoRun()
+                } label: {
+                    Label(viewModel.running ? "批量任务运行中，请先停止" : "开始去跑步", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(viewModel.running)
+            }
+        }
         DisclaimerNotice()
     }
 
@@ -270,6 +349,24 @@ struct MainView: View {
                         StatusPill(text: "\(jumps) 处跳段", color: AppTheme.error)
                     }
                 }
+
+                SectionDivider()
+
+                Toggle(isOn: Binding(
+                    get: { viewModel.smartFit },
+                    set: { viewModel.setSmartFit($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("智能几何拟合补点")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(AppTheme.onSurface)
+                        Text("自动识别操场椭圆跑道或道路转弯，本地圆角化并均匀补点。")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.onSurfaceVariant)
+                    }
+                }
+                .tint(AppTheme.primary)
+                .disabled(viewModel.running)
 
                 SectionDivider()
 
@@ -397,12 +494,6 @@ struct MainView: View {
                     .disabled(viewModel.running)
                 }
 
-                SkipExistingRow(
-                    checked: viewModel.skipExisting,
-                    enabled: !viewModel.running,
-                    onCheckedChange: { viewModel.setSkipExisting($0) }
-                )
-
                 SectionDivider()
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -421,6 +512,15 @@ struct MainView: View {
                         distanceKm = value
                     }
                 }
+
+                PaceRangeSlider(
+                    paceMinSec: viewModel.paceMinSec,
+                    paceMaxSec: viewModel.paceMaxSec,
+                    distanceKm: distanceKm,
+                    enabled: !viewModel.running
+                ) { minSec, maxSec in
+                    viewModel.setPaceRange(minSec: minSec, maxSec: maxSec)
+                }
             }
         }
     }
@@ -430,6 +530,11 @@ struct MainView: View {
     private var logsTab: some View {
         VStack(spacing: 14) {
             SemesterCalendar(loggedIn: viewModel.loggedIn, weeks: viewModel.semester.weeks)
+            SkipExistingRow(
+                checked: viewModel.skipExisting,
+                enabled: !viewModel.running,
+                onCheckedChange: { viewModel.setSkipExisting($0) }
+            )
             logSection
         }
     }
@@ -510,7 +615,11 @@ struct MainView: View {
                 .tint(AppTheme.error)
             } else {
                 Button {
-                    viewModel.startUpload(config)
+                    if viewModel.loggedIn, let rem = viewModel.semester.remainingKm, Double(days) * distanceKm > rem + 1e-6 {
+                        showExcessConfirm = true
+                    } else {
+                        viewModel.startUpload(config)
+                    }
                 } label: {
                     actionLabel(
                         title: "开始任务",
@@ -616,6 +725,11 @@ struct MainView: View {
             .zIndex(2)
         }
 
+        if showExcessConfirm {
+            excessQuotaDialog
+                .zIndex(3)
+        }
+
         if let route = routeToDelete {
             deleteRouteDialog(route)
                 .zIndex(4)
@@ -649,6 +763,40 @@ struct MainView: View {
                     }
                     .buttonStyle(.glassProminent)
                     .tint(AppTheme.error)
+                }
+            }
+        }
+    }
+
+    private var excessQuotaDialog: some View {
+        let rem = viewModel.semester.remainingKm ?? 0.0
+        let planned = Double(days) * distanceKm
+        let message = rem <= 0.0
+            ? "本学期已达标，本次上传记录将不计入成绩。是否继续？"
+            : String(format: "本次计划 %.2f km，超出本学期剩余缺口 %.2f km；超出部分将不计入成绩（已按时间正序上传，较早日期优先计分）。是否继续？", planned, rem)
+        return DialogScrim(onTapOutside: { showExcessConfirm = false }) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("超额里程提醒")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(AppTheme.onSurface)
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button {
+                        showExcessConfirm = false
+                    } label: {
+                        Text("取消").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    Button {
+                        showExcessConfirm = false
+                        viewModel.startUpload(config)
+                    } label: {
+                        Text("继续上传").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
                 }
             }
         }

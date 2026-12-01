@@ -1,6 +1,6 @@
 # HarmonyOS NEXT 端使用指南
 
-版本 **`4.5.0`**，Bundle Name `com.sjtu.runner`（`apps/harmonyos/AppScope/app.json5`）。工程路径 `apps/harmonyos/`。
+版本 **`4.5.1`**，Bundle Name `com.sjtu.runner`（`apps/harmonyos/AppScope/app.json5`）。工程路径 `apps/harmonyos/`。
 
 > **未特别说明的内容与安卓端一致** —— 参数范围、上传流程、日志行为都对齐安卓版；差异仅在安装方式与登录入口。
 
@@ -15,7 +15,8 @@
 - [3. 参数配置](#3-参数配置)
 - [4. 开始上传](#4-开始上传)
 - [5. 自定义路线](#5-自定义路线)
-- [6. 权限说明](#6-权限说明)
+- [6. 去跑步](#6-去跑步)
+- [7. 权限说明](#7-权限说明)
 - [7. 与其他端的差异](#7-与其他端的差异)
 - [8. 已知的 ArkTS 工具链陷阱](#8-已知的-arkts-工具链陷阱)
 - [9. 路线长度与预览限制](#9-路线长度与预览限制)
@@ -74,7 +75,15 @@
 
 具体的坐标格式、坐标系差异，见 [routes.md](./routes.md)。
 
-## 6. 权限说明
+## 6. 去跑步
+
+在主界面右上角标题栏点击跑步图标 **「去跑步」** 可进入独立实时户外跑页面（主页面保持简洁，关于页仍通过右上角 `i` 图标打开）：
+
+1. **按需前台定位**：仅用户主动点击进入「去跑步」时，才通过 `abilityAccessCtrl` 请求 `LOCATION` / `APPROXIMATELY_LOCATION` 前台定位权限（不申请后台权限）；
+2. **实时跑步面板**：支持 3-2-1 倒计时、实时地图轨迹（默认国内高德底图，不可用时降级 OpenStreetMap；WGS84 自动转 GCJ02）、达标进度（1.20 km）、实时配速、运动用时、估算步数与热量、暂停/继续与长按 1.2 秒结束；
+3. **跑后结算选择**：结束后展示轨迹全览与学校规则校验提示，并支持自主选择**是否上传这次跑步记录**（未登录可先登录并保留记录）以及**是否保存这次的路线为固定路线（BD09）**。
+
+## 7. 权限说明
 
 `apps/harmonyos/entry/src/main/module.json5` 申请：
 
@@ -82,8 +91,9 @@
 | --- | --- |
 | `ohos.permission.INTERNET` | 访问 pe.sjtu.edu.cn 上传数据、检查更新 |
 | `ohos.permission.GET_NETWORK_INFO` | 判断网络可用性 |
+| `ohos.permission.APPROXIMATELY_LOCATION` / `ohos.permission.LOCATION` | 仅在主动使用「去跑步」时按需申请前台定位（`when: inuse`），不申请后台定位 |
 
-鸿蒙端**不读取定位、不读取电话状态**：轨迹由所选路线离线插值生成，上传坐标由路线坐标加固定偏移得到，与安卓一致。
+常规离线生成轨迹仍由所选路线离线插值生成，不读取定位、不读取电话状态。
 
 ## 7. 与其他端的差异
 
@@ -95,7 +105,7 @@
 | 权限 | INTERNET / ACCESS_NETWORK_STATE / READ_PHONE_STATE | INTERNET / GET_NETWORK_INFO |
 | 参数范围 | 1–30 次 / 1–5 km | 同安卓 |
 | 界面组件 | Material 3 (Compose) | 原生 ArkUI（`Navigation` / `NavDestination` + 自绘卡片，见第 8 节） |
-| 路线资源 | `route_design.html`（百度地图） | 同一份资源，另存一份（桥接对象仍名为 `AndroidInterface`） |
+| 路线资源 | `route_design.html`（高德 / OSM） | 同一份资源，另存一份（桥接对象仍名为 `AndroidInterface`） |
 | 关于 / 更新 | 对话框 | 独立「关于」页 |
 | 路线预览配色 | Material 主题色 | 与地图同源的固定蓝橙配色（`RoutePreviewCanvas.ets`） |
 | 自动化测试 | JVM 单元测试 | 暂无 |

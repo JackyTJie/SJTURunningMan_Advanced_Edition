@@ -81,7 +81,7 @@ assert.equal(Number(Number(await distanceSlider.getAttribute('aria-valuenow')).t
 await page.screenshot({ path: '/tmp/sjturunningman-md3-slider.png' });
 assert.equal(await page.locator('.distance-value').innerText(), '4.50 km');
 await expect(page.locator('.preview-card .metric-value').first()).toHaveText('4.50 km');
-assert.equal(await page.locator('.plan-summary-title').innerText(), '3 次 · 合计 13.5 km');
+assert.equal(await page.locator('.plan-summary-title').innerText(), `3 次 · 合计 13.5 km · 4'30"–6'00"`);
 assert.equal(await page.locator('.plan-summary-detail').innerText(), '10月20日截止 · 08:00 AM 前后起跑');
 const metricBaselines = await page.locator('.preview-card .metric').evaluateAll((metrics) =>
   metrics.slice(0, 3).map((metric) => ({
@@ -153,11 +153,14 @@ await expect(page.locator('.route-map .map-line').first()).toHaveAttribute('d', 
 await page.locator('.nav-item').nth(0).click();
 await expect(page.locator('.route-map-live iframe')).toHaveCount(1);
 
-// 开关
-await page.locator('md-switch').click();
+// 开关（已迁至任务日志页学期日历底部）
+await page.locator('.nav-item').nth(2).click();
+await page.locator('.calendar-footer-switch md-switch').click();
 await page.waitForTimeout(500);
 const settingsCall = await lastCall('save_settings');
 assert.equal(settingsCall.args.settings.skipExisting, false);
+await page.locator('.nav-item').nth(0).click();
+await expect(page.locator('.route-map-live iframe')).toHaveCount(1);
 
 // 路线选择
 const select = page.locator('.plan-card .route-select');
@@ -175,10 +178,10 @@ const taskbarBounds = await page.locator('.task-bar').boundingBox();
 assert.ok(menuBounds, 'route menu should be open');
 assert.ok(Math.abs(menuBounds.x - selectBounds.x) < 2, 'route menu must align with the select');
 assert.ok(menuBounds.y >= selectBounds.y + selectBounds.height - 1, 'route menu must open below the select');
-if (menuBounds.bottom > taskbarBounds.y) {
+if (menuBounds.bottom > taskbarBounds.y + 2) {
   const menuOnTop = await page.evaluate(
-    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('md-select-option')),
-    { x: menuBounds.x + 20, y: taskbarBounds.y + 5 },
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('md-select-option, .route-select')),
+    { x: menuBounds.x + 20, y: Math.min(taskbarBounds.y + 5, menuBounds.bottom - 2) },
   );
   assert.ok(menuOnTop, 'route menu must paint above the task bar');
 }
@@ -352,6 +355,29 @@ await page.waitForTimeout(400);
 const logText = await page.locator('.log-list').innerText();
 assert.ok(logText.includes('第 1 条上传成功'));
 assert.ok(logText.includes('登录成功'));
+
+// 内置路线设计器：弹窗内嵌 iframe、直接命名并保存路线（不再外部开浏览器）。
+await page.locator('.nav-item').nth(1).click();
+await page.route('http://127.0.0.1:65535/planner', async (route) => {
+  await route.fulfill({
+    status: 200,
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><html><body>
+      <button id="mock-save" onclick="parent.postMessage({type:'sjturm-planner-save',name:'东操场测试线',points:[{lon:121.442,lat:31.031},{lon:121.443,lat:31.032}]},'*')">保存</button>
+    </body></html>`,
+  });
+});
+await page.locator('md-filled-tonal-button').filter({ hasText: '设计路线' }).click();
+const plannerDialog = page.locator('md-dialog.planner-dialog[open]');
+await expect(plannerDialog).toBeVisible();
+const plannerFrameEl = plannerDialog.locator('iframe.planner-dialog-frame');
+await expect(plannerFrameEl).toHaveAttribute('src', 'http://127.0.0.1:65535/planner');
+await page.frameLocator('iframe.planner-dialog-frame').locator('#mock-save').click();
+await page.waitForTimeout(400);
+assert.equal((await lastCall('save_planned_route')).args.name, '东操场测试线');
+await expect(plannerDialog).toHaveCount(0);
+await expect(page.locator('.route-list-item.is-active')).toContainText('东操场测试线');
+await page.unroute('http://127.0.0.1:65535/planner');
 
 console.log('all functional checks passed');
 await browser.close();

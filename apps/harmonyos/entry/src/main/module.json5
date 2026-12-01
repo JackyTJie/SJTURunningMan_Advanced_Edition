@@ -19,6 +19,27 @@
       {
         // 对应 Android ACCESS_NETWORK_STATE 权限
         "name": "ohos.permission.GET_NETWORK_INFO"
+      },
+      {
+        // 仅在主动使用「去跑步」功能时按需申请前台定位（最小权限，不申请后台定位）
+        "name": "ohos.permission.APPROXIMATELY_LOCATION",
+        "reason": "$string:location_permission_reason",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "inuse"
+        }
+      },
+      {
+        "name": "ohos.permission.LOCATION",
+        "reason": "$string:location_permission_reason",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "inuse"
+        }
       }
     ],
     "abilities": [

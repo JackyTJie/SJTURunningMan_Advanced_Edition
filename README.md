@@ -16,7 +16,7 @@
   </p>
 
   <p>
-    <img alt="Route Preview" src="https://img.shields.io/badge/Route%20Preview-Baidu%20%2F%20OSM-D97706" />
+    <img alt="Route Preview" src="https://img.shields.io/badge/Route%20Preview-AMap%20%2F%20OSM-D97706" />
     <img alt="Routes" src="https://img.shields.io/badge/Routes-Default%20%2B%20Import-2A6F97" />
   </p>
 </div>
@@ -50,11 +50,11 @@
 
 | 平台 | 版本 | 安装方式 | 文档 |
 | --- | --- | --- | --- |
-| **电脑版**（Windows / macOS / Linux） | `v4.5.0` | 下载 exe / dmg / deb 直接运行 | [docs/desktop.md](docs/desktop.md) |
-| **macOS 安装** | `v4.5.0` | 需处理首次打开的 Gatekeeper 拦截 | [docs/macos.md](docs/macos.md) |
-| **安卓** | `4.5.0` | 下载 APK 安装 | [docs/android.md](docs/android.md) |
-| **iOS** | `4.5.0` | 用 Xcode 自行编译安装 | [docs/ios.md](docs/ios.md) |
-| **鸿蒙 NEXT** | `4.5.0` | HAP + 调试证书安装 | [docs/harmonyos.md](docs/harmonyos.md) |
+| **电脑版**（Windows / macOS / Linux） | `v4.5.1` | 下载 exe / dmg / deb 直接运行 | [docs/desktop.md](docs/desktop.md) |
+| **macOS 安装** | `v4.5.1` | 需处理首次打开的 Gatekeeper 拦截 | [docs/macos.md](docs/macos.md) |
+| **安卓** | `4.5.1` | 下载 APK 安装 | [docs/android.md](docs/android.md) |
+| **iOS** | `4.5.1` | 用 Xcode 自行编译安装 | [docs/ios.md](docs/ios.md) |
+| **鸿蒙 NEXT** | `4.5.1` | HAP + 调试证书安装 | [docs/harmonyos.md](docs/harmonyos.md) |
 
 📖 **完整文档索引**：[docs/README.md](docs/README.md) ｜ 🌐 **English docs**：[docs/en/](docs/en/README.md)
 
@@ -62,12 +62,12 @@
 
 | 模块 | 当前状态 |
 | --- | --- |
-| 电脑版图形界面 | Tauri 2 + React 19 + Material Design 3，版本 `v4.5.0`，深浅色主题 + 离线轨迹预览 |
+| 电脑版图形界面 | Tauri 2 + React 19 + Material Design 3，版本 `v4.5.1`，深浅色主题 + 离线轨迹预览 |
 | 路线预览 | 上传前离线预览（免登录）+ 上传中/后显示实际 payload 轨迹，>150 m 跳段红色高亮 |
-| 路线规划器 | 电脑版百度地图（默认）/ OpenStreetMap 可切换；移动端百度地图 |
-| 路线选择 | 内置 `default.txt`，支持外部 txt 导入与持久化 |
+| 路线规划器 | 全端默认高德地图（GCJ-02）并自动降级 OpenStreetMap；电脑版应用内嵌入设计器 |
+| 路线选择 | 内置思源湖（`default.txt`）与南区体育场（`south_stadium.txt`），支持外部 txt 导入与四端本地几何智能拟合 |
 | 上传流程 | 两步式（取认证 → 生成并上传），支持多天、可中途停止 |
-| 移动端 | 安卓 `4.5.0`、iOS `4.5.0`、鸿蒙 `4.5.0`，功能对齐电脑版核心能力 |
+| 移动端 | 安卓 `4.5.1`、iOS `4.5.1`、鸿蒙 `4.5.1`，功能对齐电脑版核心能力并支持「去跑步」实时跟跑 |
 
 ## 下载
 
@@ -109,11 +109,11 @@ pnpm --dir desktop tauri dev
 
 ## 重要提醒
 
-- 避免选 1 km 距离（大概率最后不满 1 km），推荐 **2 km 及以上**；
-- 电脑版单次距离上限 5 km，请合理设置，避免触发平台校验机制；
-- 每次上传前建议先点「预览路线」，确认距离、跳段和起终点符合预期；
-- 电脑版启动时需阅读并勾选承诺书；
-- 内置路线暂仅保留 `default.txt`，`assets/Routes/NeedsReview/` 中的路线待校验后再恢复；
+- 全端单次距离下限为 1.20 km，推荐 **2 km 及以上**；
+- 单次距离上限 5.00 km，动态配速区间 3'00"–9'00"/km，请合理设置；
+- 每次上传前建议先检查路线预览，确认距离、跳段和起终点符合预期；
+- 首次启动需阅读并勾选使用承诺书；
+- 内置路线包含 `default.txt`（思源湖）与 `south_stadium.txt`（南区体育场），`assets/Routes/NeedsReview/` 中的路线待校验后再恢复；
 - 自定义路线 txt 格式为每行 `longitude,latitude`。
 
 ## 致谢

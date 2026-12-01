@@ -147,7 +147,209 @@ export struct DistanceSlider {
   }
 }
 
-/** 分组分隔线（等价 Android SectionDivider） */@Component
+/** 格式化配速（秒/公里 → 4'30"） */
+export function formatPaceSec(sec: number): string {
+  const clamped = Math.max(180, Math.min(540, Math.round(sec)));
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  return `${m}'${s < 10 ? '0' : ''}${s}"`;
+}
+
+function paceSpeedRatio(sec: number): number {
+  return Math.max(0, Math.min(1, (540 - sec) / 360));
+}
+
+/** 淡蓝（慢）→ 交大主蓝 → 深蓝（快），与主色调保持一致 */
+function paceBlueHex(ratio: number): string {
+  const t = Math.max(0, Math.min(1, ratio));
+  let r: number;
+  let g: number;
+  let b: number;
+  if (t <= 0.5) {
+    const f = t / 0.5;
+    r = Math.round(137 + (43 - 137) * f);
+    g = Math.round(180 + (94 - 180) * f);
+    b = Math.round(248 + (167 - 248) * f);
+  } else {
+    const f = (t - 0.5) / 0.5;
+    r = Math.round(43 + (18 - 43) * f);
+    g = Math.round(94 + (62 - 94) * f);
+    b = Math.round(167 + (130 - 167) * f);
+  }
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function paceZoneLabel(paceMinSec: number, paceMaxSec: number): string {
+  const avg = (paceMinSec + paceMaxSec) / 2;
+  if (avg <= 230) {
+    return '竞速冲刺';
+  }
+  if (avg <= 290) {
+    return '节奏进阶';
+  }
+  if (avg <= 375) {
+    return '有氧巡航';
+  }
+  return '轻松慢跑';
+}
+
+/**
+ * 动态配速区间双滑块（3'00"–9'00"/km，中性底衬 + 淡蓝→深蓝渐变轨道）。
+ */
+@Component
+export struct PaceRangeSlider {
+  @Prop paceMinSec: number = 270;
+  @Prop paceMaxSec: number = 360;
+  @Prop distanceKm: number = 4.0;
+  @Prop isEnabled: boolean = true;
+  @State private trackWidth: number = 260;
+  @State private activeThumb: number = 0; // 0=none, 1=slow(left), 2=fast(right)
+  onPaceRangeChange: (minSec: number, maxSec: number) => void = (_min: number, _max: number) => {
+  };
+
+  private durationHint(): string {
+    const lo = Math.max(1, Math.round(this.distanceKm * this.paceMinSec / 60));
+    const hi = Math.max(lo, Math.round(this.distanceKm * this.paceMaxSec / 60));
+    return lo === hi ? `约 ${lo} 分钟` : `约 ${lo}–${hi} 分钟`;
+  }
+
+  private handleTouch(event: TouchEvent): void {
+    if (!this.isEnabled || event.touches.length === 0 || this.trackWidth <= 0) {
+      return;
+    }
+    const x = Math.max(0, Math.min(this.trackWidth, event.touches[0].x));
+    const leftX = paceSpeedRatio(this.paceMaxSec) * this.trackWidth;
+    const rightX = paceSpeedRatio(this.paceMinSec) * this.trackWidth;
+    if (event.type === TouchType.Down) {
+      this.activeThumb = Math.abs(x - leftX) <= Math.abs(x - rightX) ? 1 : 2;
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.activeThumb = 0;
+      return;
+    }
+    if (this.activeThumb === 0) {
+      return;
+    }
+    const ratio = x / this.trackWidth;
+    const snapped = Math.max(180, Math.min(540, Math.round((540 - ratio * 360) / 5) * 5));
+    if (this.activeThumb === 1) {
+      const nextMax = Math.max(this.paceMinSec + 15, Math.min(540, snapped));
+      if (nextMax !== this.paceMaxSec) {
+        this.onPaceRangeChange(this.paceMinSec, nextMax);
+      }
+    } else {
+      const nextMin = Math.min(this.paceMaxSec - 15, Math.max(180, snapped));
+      if (nextMin !== this.paceMinSec) {
+        this.onPaceRangeChange(nextMin, this.paceMaxSec);
+      }
+    }
+  }
+
+  build() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text('动态配速')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+        Text(paceZoneLabel(this.paceMinSec, this.paceMaxSec))
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.brand_on_primary_container'))
+          .backgroundColor($r('app.color.brand_primary_container'))
+          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+          .borderRadius(99)
+        Blank()
+        Text(`${formatPaceSec(this.paceMinSec)}–${formatPaceSec(this.paceMaxSec)} /km`)
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.brand_primary'))
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Stack({ alignContent: Alignment.Start }) {
+        Row()
+          .width('100%')
+          .height(7)
+          .borderRadius(4)
+          .backgroundColor($r('app.color.outline_variant'))
+
+        Row()
+          .width(`${Math.max(0, (paceSpeedRatio(this.paceMinSec) - paceSpeedRatio(this.paceMaxSec)) * 100)}%`)
+          .height(7)
+          .borderRadius(4)
+          .margin({ left: `${paceSpeedRatio(this.paceMaxSec) * 100}%` })
+          .linearGradient({
+            direction: GradientDirection.Right,
+            colors: [
+              [paceBlueHex(paceSpeedRatio(this.paceMaxSec)), 0.0],
+              [paceBlueHex((paceSpeedRatio(this.paceMaxSec) + paceSpeedRatio(this.paceMinSec)) / 2), 0.5],
+              [paceBlueHex(paceSpeedRatio(this.paceMinSec)), 1.0]
+            ]
+          })
+
+        Stack() {
+          Circle({ width: 6, height: 6 }).fill('#FFFFFF')
+        }
+        .width(20)
+        .height(20)
+        .borderRadius(10)
+        .backgroundColor(paceBlueHex(paceSpeedRatio(this.paceMaxSec)))
+        .border({ width: 2, color: '#FFFFFF' })
+        .position({ x: paceSpeedRatio(this.paceMaxSec) * this.trackWidth - 10, y: 4 })
+
+        Stack() {
+          Circle({ width: 6, height: 6 }).fill('#FFFFFF')
+        }
+        .width(20)
+        .height(20)
+        .borderRadius(10)
+        .backgroundColor(paceBlueHex(paceSpeedRatio(this.paceMinSec)))
+        .border({ width: 2, color: '#FFFFFF' })
+        .position({ x: paceSpeedRatio(this.paceMinSec) * this.trackWidth - 10, y: 4 })
+      }
+      .width('100%')
+      .height(28)
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        if (Number.isFinite(w) && w > 0) {
+          this.trackWidth = w;
+        }
+      })
+      .onTouch((event: TouchEvent) => {
+        this.handleTouch(event);
+      })
+
+      Row() {
+        Text("9'00\" 慢")
+          .fontSize(11)
+          .fontColor($r('app.color.text_secondary'))
+        Blank()
+        Text(`${this.durationHint()} · 后程缓降防掉区`)
+          .fontSize(11)
+          .fontColor($r('app.color.text_secondary'))
+        Blank()
+        Text("3'00\" 快")
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.brand_primary'))
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .borderRadius(16)
+    .backgroundColor($r('app.color.card_surface'))
+    .border({
+      width: 1,
+      color: this.activeThumb !== 0 ? $r('app.color.brand_primary') : $r('app.color.outline_variant')
+    })
+    .opacity(this.isEnabled ? 1 : 0.6)
+  }
+}
+
+/** 分组分隔线（等价 Android SectionDivider） */
+@Component
 export struct SectionDivider {
   build() {
     Divider()

@@ -26,23 +26,22 @@ This is where people get burned:
 | **GCJ02** | Amap / Tencent maps; **the client shifts to this before uploading** |
 | **BD09** | Baidu maps; **this is what route files store** |
 
-The desktop **route preview map uses OpenStreetMap only**; the **route planner defaults to Baidu Maps** and can switch to OpenStreetMap in the page. Baidu clicks are already BD09; OSM clicks are WGS84 and are converted to BD09 before being stored, so exported txt files remain compatible with legacy routes and with the upload pipeline. Mobile keeps using BD09.
+All platforms **default to mainland-accessible AutoNavi (GCJ-02) tiles for route preview and design**, with **automatic fallback to OpenStreetMap (WGS-84)** if AutoNavi tiles fail, and multi-CDN Leaflet loading (`registry.npmmirror.com -> cdn.bootcdn.net -> unpkg.com`). Saved and exported coordinates always use BD09 for full compatibility with existing routes and uploads.
 
-> The **desktop route planner** defaults to Baidu Maps and can switch to Leaflet + OpenStreetMap; the route preview uses OpenStreetMap only. **Android / HarmonyOS** route design still uses the Baidu Maps API. Only the base map differs — the exported coordinate format is identical.
+> **Consistent across platforms**: Desktop, Android, iOS, and HarmonyOS use Leaflet + AutoNavi (with automatic OpenStreetMap fallback); saved coordinates always use BD09.
 
 ## Route planner (desktop)
 
-1. Click "Design route" on the Routes page to open the embedded planner over loopback HTTP. Keep the client running to reload it, and reopen from the app after restarting the client.
-2. Click points on the map to trace a route (Baidu Maps by default, switchable to OpenStreetMap in the page).
-3. You can **add, remove individual points, or clear all points**.
-4. Click "Download route txt" to get `custom_route.txt`.
-5. Back on the Routes page, click **Import TXT** to import it.
+1. Click **"设计路线" (Design route)** on the Routes page to open the embedded route designer inside an in-app modal (no external browser).
+2. Click points on the map to trace a route (draggable points, AutoNavi by default with OpenStreetMap fallback and dark-mode tile inversion).
+3. You can **undo, remove individual points, or clear all points**.
+4. Enter a route name and click **"保存并添加到路线库"** to save the BD09 route directly into your library and select it automatically (TXT export is also available).
 
 The route is copied into the **`routes/` folder in the OS user data directory** (see [desktop.md](desktop.md)) and survives restarts.
 
 ## Built-in routes and the quarantine folder
 
-- Only `assets/Routes/default.txt` ships as a built-in route today.
+- Both `assets/Routes/default.txt` (Siyuan Lake) and `assets/Routes/south_stadium.txt` (South Stadium) ship as built-in routes today.
 - The remaining historical routes moved to `assets/Routes/NeedsReview/` (`BigLawn`, `BotanicalGarden`, `HanzeLake`, `NanTi`, `SiyuanLake`) pending manual verification of jump segments, length and endpoints.
 - Routes you import yourself are copied into the user data directory’s `routes/` folder.
 
@@ -59,7 +58,7 @@ The route is copied into the **`routes/` folder in the OS user data directory** 
 
 A route with no red segments and close endpoints is a valid built-in candidate.
 
-## Route design (Android / HarmonyOS)
+## Route design (Android / iOS / HarmonyOS)
 
 1. Open the route design page and tap points **in order**.
 2. More points fit better. **Order matters, and start/finish should be close.**
@@ -72,3 +71,8 @@ The "Delete" button on the Routes page removes a copy from the user data directo
 
 - The desktop built-in route is displayed as “思源湖” (Siyuan Lake; internal identifier: `default`) and is **protected**. Legacy `user.txt` must be imported manually.
 - Importing a duplicate name appends `_1`, `_2`, etc. instead of overwriting.
+
+
+## Motion generation model
+
+See [Motion trajectory model v2](generation.md) for the four-platform geometry, sampling, steps, segmentation and offline reproduction contract. BD09→GCJ02 now uses the standard approximate inverse instead of constant translation.

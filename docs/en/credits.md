@@ -24,8 +24,7 @@ This project stands on the work of its predecessors and many helpful contributor
 - [Material Components Android](https://github.com/material-components/material-components-android) — official drawing source for the wavy semester progress indicator (Apache 2.0); [desktop port notes](../../desktop/third_party/material-progress/README.md)
 - [Roboto](https://fonts.google.com/specimen/Roboto) + [Material Symbols](https://fonts.google.com/icons) — UI fonts and icons (Apache 2.0, bundled as used subsets)
 - [PySide6 / Qt](https://www.qt.io/) — legacy desktop UI (v4.4.x and earlier, retired)
-- [Leaflet](https://leafletjs.com/) + [OpenStreetMap](https://www.openstreetmap.org/) — desktop route planner base map
-- [Baidu Maps](https://lbsyun.baidu.com/) — mobile route design base map
+- [Leaflet](https://leafletjs.com/) + [AutoNavi](https://www.amap.com/) / [OpenStreetMap](https://www.openstreetmap.org/) — route preview and planner base map
 - [Jetpack Compose](https://developer.android.com/jetpack/compose) — Android UI
 - [SwiftUI](https://developer.apple.com/xcode/swiftui/) — iOS UI
 - [ArkTS](https://developer.huawei.com/consumer/cn/arkts/) — HarmonyOS UI

@@ -25,8 +25,7 @@
 - [Material Components Android](https://github.com/material-components/material-components-android) — 学期波浪进度条的官方绘制源码（Apache 2.0）；[桌面移植说明](../desktop/third_party/material-progress/README.md)
 - [Roboto](https://fonts.google.com/specimen/Roboto) + [Material Symbols](https://fonts.google.com/icons) — 界面字体与图标（Apache 2.0，按实际用到的子集打包）
 - [PySide6 / Qt](https://www.qt.io/) — 旧版电脑版界面（v4.4.x 及更早，已退役）
-- [Leaflet](https://leafletjs.com/) + [OpenStreetMap](https://www.openstreetmap.org/) — 电脑版路线规划器底图
-- [百度地图](https://lbsyun.baidu.com/) — 移动端路线设计页底图
+- [Leaflet](https://leafletjs.com/) + [高德地图](https://www.amap.com/) / [OpenStreetMap](https://www.openstreetmap.org/) — 路线预览与规划器底图
 - [Jetpack Compose](https://developer.android.com/jetpack/compose) — 安卓界面
 - [SwiftUI](https://developer.apple.com/xcode/swiftui/) — iOS 界面
 - [ArkTS](https://developer.huawei.com/consumer/cn/arkts/) — 鸿蒙界面

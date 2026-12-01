@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>路线预览</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body, #map { width: 100%; height: 100%; overflow: hidden; background: #e7eee8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+        #fallback { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+        #empty {
+            display: flex; position: absolute; inset: 0; z-index: 1000;
+            align-items: center; justify-content: center;
+            color: #64748B; background: #F8FAFC; font-size: 13px; font-weight: 500;
+        }
+        #map-error {
+            display: none; position: absolute; left: 8px; bottom: 8px; z-index: 1000;
+            max-width: calc(100% - 16px); padding: 4px 8px; border-radius: 8px;
+            background: rgba(186, 26, 26, 0.9); color: #fff; font-size: 11px; line-height: 15px;
+        }
+        #map-error.show { display: block; }
+        .leaflet-tile-pane { filter: grayscale(1) contrast(1.04) brightness(1.01); }
+        @media (prefers-color-scheme: dark) {
+            html:not([data-theme='light']), html:not([data-theme='light']) body, html:not([data-theme='light']) #map { background: #17181c; }
+            html:not([data-theme='light']) #empty { background: #17181c; color: #94A3B8; }
+            html:not([data-theme='light']) .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
+            html:not([data-theme='light']) .leaflet-control-attribution { background: rgba(28, 28, 32, .8) !important; color: #cac4d0; }
+            html:not([data-theme='light']) .leaflet-control-attribution a { color: #cac4d0; }
+            html:not([data-theme='light']) .leaflet-bar a { background: #27282e; color: #e6e1e9; border-bottom-color: #3a3b40; }
+        }
+        html[data-theme='dark'], html[data-theme='dark'] body, html[data-theme='dark'] #map { background: #17181c; }
+        html[data-theme='dark'] #empty { background: #17181c; color: #94A3B8; }
+        html[data-theme='dark'] .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
+        html[data-theme='dark'] .leaflet-control-attribution { background: rgba(28, 28, 32, .8) !important; color: #cac4d0; }
+        html[data-theme='dark'] .leaflet-control-attribution a { color: #cac4d0; }
+        html[data-theme='dark'] .leaflet-bar a { background: #27282e; color: #e6e1e9; border-bottom-color: #3a3b40; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <canvas id="fallback"></canvas>
+    <div id="empty">暂无可预览路线</div>
+    <div id="map-error" role="status" aria-live="polite"></div>
+
+    <script>
+        var PI = 3.1415926535897932384626;
+        window.setTheme = function(theme) {
+            document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+        };
+        var raw = [];
+        var map = null;
+        var line = null;
+        var jumpLayer = null;
+        var startMarker = null;
+        var endMarker = null;
+        var currentMarker = null;
+        var currentHalo = null;
+        var currentPos = null;
+        var followLive = false;
+        var hasCenteredLive = false;
+        var leafletFailed = false;
+        var leafletPromise = null;
+        var tileMode = 'gcj02';
+        var activeTileLayer = null;
+        var osmFallbackTried = false;
+
+        function outOfChina(lng, lat) {
+            return !(72.004 <= lng && lng <= 137.8347 && 0.8293 <= lat && lat <= 55.8271);
+        }
+        function transformLat(x, y) {
+            var r = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+            r += (20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2 / 3;
+            r += (20 * Math.sin(y * PI) + 40 * Math.sin(y / 3 * PI)) * 2 / 3;
+            r += (160 * Math.sin(y / 12 * PI) + 320 * Math.sin(y * PI / 30)) * 2 / 3;
+            return r;
+        }
+        function transformLng(x, y) {
+            var r = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+            r += (20 * Math.sin(6 * x * PI) + 20 * Math.sin(2 * x * PI)) * 2 / 3;
+            r += (20 * Math.sin(x * PI) + 40 * Math.sin(x / 3 * PI)) * 2 / 3;
+            r += (150 * Math.sin(x / 12 * PI) + 300 * Math.sin(x / 30 * PI)) * 2 / 3;
+            return r;
+        }
+        function gcj02ToWgs84(lng, lat) {
+            if (outOfChina(lng, lat)) return { lng: lng, lat: lat };
+            var a = 6378245.0, ee = 0.00669342162296594323;
+            var dLat = transformLat(lng - 105.0, lat - 35.0);
+            var dLng = transformLng(lng - 105.0, lat - 35.0);
+            var radLat = lat / 180.0 * PI;
+            var magic = 1 - ee * Math.sin(radLat) * Math.sin(radLat);
+            var sqrtMagic = Math.sqrt(magic);
+            dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * PI);
+            dLng = (dLng * 180.0) / (a / sqrtMagic * Math.cos(radLat) * PI);
+            return { lng: lng - dLng, lat: lat - dLat };
+        }
+        function haversine(a, b) {
+            var rad = PI / 180;
+            var dLat = (b.lat - a.lat) * rad, dLng = (b.lon - a.lon) * rad;
+            var s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+            return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(s)));
+        }
+        function findJumps(points) {
+            var result = [];
+            for (var i = 1; i < points.length; i++) {
+                if (haversine(points[i - 1], points[i]) > 150) result.push(i);
+            }
+            return result;
+        }
+
+        var emptyEl = document.getElementById('empty');
+        var errorEl = document.getElementById('map-error');
+        var fallbackCanvas = document.getElementById('fallback');
+
+        function showError(text) {
+            errorEl.textContent = text;
+            errorEl.classList.add('show');
+        }
+        function clearError() {
+            errorEl.classList.remove('show');
+        }
+
+        function drawFallbackCanvas() {
+            var allPts = raw.slice();
+            if (currentPos) allPts.push(currentPos);
+            fallbackCanvas.style.display = allPts.length >= 1 ? 'block' : 'none';
+            if (allPts.length < 1) return;
+            var dpr = window.devicePixelRatio || 1;
+            var width = fallbackCanvas.clientWidth || window.innerWidth;
+            var height = fallbackCanvas.clientHeight || window.innerHeight;
+            if (width <= 0 || height <= 0) return;
+            fallbackCanvas.width = Math.round(width * dpr);
+            fallbackCanvas.height = Math.round(height * dpr);
+            var ctx = fallbackCanvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, width, height);
+
+            var minLon = allPts[0].lon, maxLon = allPts[0].lon, minLat = allPts[0].lat, maxLat = allPts[0].lat;
+            for (var i = 1; i < allPts.length; i++) {
+                if (allPts[i].lon < minLon) minLon = allPts[i].lon;
+                if (allPts[i].lon > maxLon) maxLon = allPts[i].lon;
+                if (allPts[i].lat < minLat) minLat = allPts[i].lat;
+                if (allPts[i].lat > maxLat) maxLat = allPts[i].lat;
+            }
+            var spanLon = Math.max(maxLon - minLon, 0.0008);
+            var spanLat = Math.max(maxLat - minLat, 0.0008);
+            var latScale = Math.cos((minLat + maxLat) / 2 * PI / 180);
+            var pad = 16;
+            var scale = Math.min((width - pad * 2) / spanLon, (height - pad * 2) / (spanLat * latScale));
+            var offsetX = (width - spanLon * scale) / 2;
+            var offsetY = (height - spanLat * latScale * scale) / 2;
+            function pt(p) {
+                return [offsetX + (p.lon - minLon) * scale, offsetY + (maxLat - p.lat) * scale * latScale];
+            }
+
+            if (raw.length >= 2) {
+                ctx.beginPath();
+                if (!currentPos) ctx.setLineDash([8, 4]);
+                ctx.lineWidth = currentPos ? 4 : 2.5;
+                ctx.lineCap = 'round';
+                ctx.strokeStyle = '#168c6c';
+                for (var j = 0; j < raw.length; j++) {
+                    var c = pt(raw[j]);
+                    if (j === 0) ctx.moveTo(c[0], c[1]);
+                    else ctx.lineTo(c[0], c[1]);
+                }
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                findJumps(raw).forEach(function(idx) {
+                    var a = pt(raw[idx - 1]), b = pt(raw[idx]);
+                    ctx.beginPath();
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = '#dc5a4f';
+                    ctx.moveTo(a[0], a[1]);
+                    ctx.lineTo(b[0], b[1]);
+                    ctx.stroke();
+                });
+
+                var s = pt(raw[0]);
+                ctx.beginPath();
+                ctx.fillStyle = '#10B981';
+                ctx.arc(s[0], s[1], 5, 0, Math.PI * 2);
+                ctx.fill();
+                if (!currentPos) {
+                    var e = pt(raw[raw.length - 1]);
+                    ctx.beginPath();
+                    ctx.fillStyle = '#dc5a4f';
+                    ctx.arc(e[0], e[1], 5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            if (currentPos) {
+                var cur = pt(currentPos);
+                ctx.beginPath();
+                ctx.fillStyle = 'rgba(37, 99, 235, 0.22)';
+                ctx.arc(cur[0], cur[1], 13, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.fillStyle = '#2563EB';
+                ctx.arc(cur[0], cur[1], 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 2;
+                ctx.arc(cur[0], cur[1], 6, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        function updateRoute() {
+            var hasLivePoint = Boolean(currentPos);
+            emptyEl.style.display = (raw.length < 2 && !hasLivePoint) ? 'flex' : 'none';
+            if (leafletFailed) {
+                drawFallbackCanvas();
+                return;
+            }
+            if (!map || !line) return;
+            fallbackCanvas.style.display = 'none';
+            var pts = raw.map(toTileLatLng);
+            line.setLatLngs(pts);
+            jumpLayer.clearLayers();
+
+            if (pts.length >= 2) {
+                map.invalidateSize(false);
+                if (!hasLivePoint) {
+                    var zoomSnap = map.options.zoomSnap;
+                    try {
+                        map.options.zoomSnap = 0;
+                        map.fitBounds(pts, { padding: [20, 20], animate: false });
+                    } finally {
+                        map.options.zoomSnap = zoomSnap;
+                    }
+                }
+                findJumps(raw).forEach(function(i) {
+                    L.polyline([pts[i - 1], pts[i]], { color: '#dc5a4f', weight: 5 }).addTo(jumpLayer);
+                });
+                if (!startMarker) {
+                    startMarker = L.circleMarker(pts[0], { color: '#10B981', radius: 6, fillOpacity: 1 }).addTo(map);
+                } else {
+                    startMarker.setLatLng(pts[0]);
+                }
+                if (!hasLivePoint) {
+                    if (!endMarker) {
+                        endMarker = L.circleMarker(pts[pts.length - 1], { color: '#dc5a4f', radius: 5, fillOpacity: 1 }).addTo(map);
+                    } else {
+                        endMarker.setLatLng(pts[pts.length - 1]);
+                    }
+                } else if (endMarker) {
+                    map.removeLayer(endMarker);
+                    endMarker = null;
+                }
+            } else {
+                if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
+                if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
+            }
+
+            if (currentPos) {
+                var cLatLng = toTileLatLng(currentPos);
+                if (!currentHalo) {
+                    currentHalo = L.circleMarker(cLatLng, {
+                        color: '#2563EB', weight: 0, fillColor: '#2563EB', fillOpacity: 0.22, radius: 14
+                    }).addTo(map);
+                    currentMarker = L.circleMarker(cLatLng, {
+                        color: '#FFFFFF', weight: 2.5, fillColor: '#2563EB', fillOpacity: 1, radius: 6.5
+                    }).addTo(map);
+                } else {
+                    currentHalo.setLatLng(cLatLng);
+                    currentMarker.setLatLng(cLatLng);
+                }
+                map.invalidateSize(false);
+                if (followLive || !hasCenteredLive) {
+                    var targetZoom = Math.max(map.getZoom() || 17, 17);
+                    map.setView(cLatLng, targetZoom, { animate: hasCenteredLive });
+                    hasCenteredLive = true;
+                }
+            } else {
+                if (currentHalo) { map.removeLayer(currentHalo); currentHalo = null; }
+                if (currentMarker) { map.removeLayer(currentMarker); currentMarker = null; }
+                hasCenteredLive = false;
+            }
+        }
+
+        function normalizePoints(points) {
+            var out = [];
+            if (!Array.isArray(points)) return out;
+            for (var i = 0; i < points.length && out.length < 30000; i++) {
+                var p = points[i];
+                var lon = Number(p.lon !== undefined ? p.lon : p.longitude);
+                var lat = Number(p.lat !== undefined ? p.lat : p.latitude);
+                if (Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90) {
+                    out.push({ lon: lon, lat: lat });
+                }
+            }
+            return out;
+        }
+
+        window.setRouteData = function(points) {
+            if (!Array.isArray(points)) return;
+            currentPos = null;
+            followLive = false;
+            raw = normalizePoints(points);
+            updateRoute();
+        };
+
+        window.setLiveRunData = function(points, currentPoint, followCurrent) {
+            raw = normalizePoints(points);
+            currentPos = null;
+            if (currentPoint && typeof currentPoint === 'object') {
+                var lon = Number(currentPoint.lon !== undefined ? currentPoint.lon : currentPoint.longitude);
+                var lat = Number(currentPoint.lat !== undefined ? currentPoint.lat : currentPoint.latitude);
+                if (Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90) {
+                    currentPos = { lon: lon, lat: lat };
+                }
+            }
+            followLive = Boolean(followCurrent);
+            updateRoute();
+        };
+
+        function toTileLatLng(p) {
+            if (tileMode === 'gcj02') return [p.lat, p.lon];
+            var w = gcj02ToWgs84(p.lon, p.lat);
+            return [w.lat, w.lng];
+        }
+
+        function loadLeafletFromSource(cssUrl, jsUrl) {
+            return new Promise(function(resolve, reject) {
+                var done = false;
+                var timer = setTimeout(function() {
+                    if (!done) { done = true; reject(new Error('Leaflet timeout')); }
+                }, 4500);
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = cssUrl;
+                document.head.appendChild(css);
+                var script = document.createElement('script');
+                script.src = jsUrl;
+                script.onload = function() {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    window.L ? resolve() : reject(new Error('Leaflet'));
+                };
+                script.onerror = function() {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    reject(new Error('Leaflet'));
+                };
+                document.head.appendChild(script);
+            });
+        }
+
+        function loadLeaflet() {
+            if (window.L) return Promise.resolve();
+            if (leafletPromise) return leafletPromise;
+            var sources = [
+                [
+                    'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.css',
+                    'https://registry.npmmirror.com/leaflet/1.9.4/files/dist/leaflet.js'
+                ],
+                [
+                    'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+                    'https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js'
+                ],
+                [
+                    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+                    'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+                ]
+            ];
+            var chain = Promise.reject(new Error('init'));
+            sources.forEach(function(pair) {
+                chain = chain.catch(function() {
+                    return window.L ? Promise.resolve() : loadLeafletFromSource(pair[0], pair[1]);
+                });
+            });
+            leafletPromise = chain.catch(function(err) { leafletPromise = null; throw err; });
+            return leafletPromise;
+        }
+
+        function attachTileLayer(mode) {
+            if (activeTileLayer) {
+                map.removeLayer(activeTileLayer);
+                activeTileLayer = null;
+            }
+            tileMode = mode;
+            var emptyTile = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="256" height="256"%3E%3Crect width="256" height="256" fill="%23e7eee8"/%3E%3C/svg%3E';
+            var tiles = mode === 'gcj02'
+                ? L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+                    subdomains: '1234',
+                    maxZoom: 18,
+                    errorTileUrl: emptyTile
+                })
+                : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    errorTileUrl: emptyTile
+                });
+            var tileStates = new Map();
+            var tileTimer = null;
+            function assessTiles() {
+                clearTimeout(tileTimer);
+                tileTimer = setTimeout(function() {
+                    var view = map.getContainer().getBoundingClientRect();
+                    var visible = Array.from(tileStates).filter(function(entry) {
+                        var r = entry[0].getBoundingClientRect();
+                        return entry[0].isConnected && r.right > view.left && r.left < view.right && r.bottom > view.top && r.top < view.bottom;
+                    });
+                    if (visible.length && visible.every(function(entry) { return entry[1] === 'failed'; })) {
+                        if (mode === 'gcj02' && !osmFallbackTried) {
+                            osmFallbackTried = true;
+                            attachTileLayer('wgs84');
+                            updateRoute();
+                        } else {
+                            showError('底图暂时无法加载，请检查网络；轨迹仍可查看');
+                        }
+                    } else {
+                        clearError();
+                    }
+                }, 600);
+            }
+            tiles.on('tileloadstart', function(e) { tileStates.set(e.tile, 'loading'); });
+            tiles.on('tileerror', function(e) { tileStates.set(e.tile, 'failed'); assessTiles(); });
+            tiles.on('tileload', function(e) { if (tileStates.get(e.tile) !== 'failed') tileStates.set(e.tile, 'loaded'); assessTiles(); });
+            tiles.on('tileunload', function(e) { tileStates.delete(e.tile); assessTiles(); });
+            tiles.on('load', assessTiles);
+            map.off('moveend zoomend');
+            map.on('moveend zoomend', assessTiles);
+            tiles.addTo(map);
+            activeTileLayer = tiles;
+        }
+
+        function initMap() {
+            loadLeaflet().then(function() {
+                if (typeof L === 'undefined') {
+                    leafletFailed = true;
+                    showError('地图组件不可用，已切换离线轮廓');
+                    updateRoute();
+                    return;
+                }
+                map = L.map('map', { zoomControl: false, attributionControl: false });
+                attachTileLayer('gcj02');
+                line = L.polyline([], { color: '#168c6c', weight: 3.5 }).addTo(map);
+                jumpLayer = L.layerGroup().addTo(map);
+                updateRoute();
+            }, function() {
+                leafletFailed = true;
+                showError('地图组件不可用，已切换离线轮廓');
+                updateRoute();
+            });
+        }
+
+        window.addEventListener('resize', function() {
+            if (leafletFailed) drawFallbackCanvas();
+            else if (map) map.invalidateSize(false);
+        });
+        initMap();
+    </script>
+</body>
+</html>

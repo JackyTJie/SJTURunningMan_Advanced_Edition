@@ -134,6 +134,8 @@ function handle(command, args) {
           time: '08:00:00',
           route: 'default',
           skipExisting: true,
+          paceMinS: 270,
+          paceMaxS: 360,
         },
         routes: clone(routes),
         selected: clone(routeDetails.default),
@@ -154,6 +156,29 @@ function handle(command, args) {
         selectedName: 'south-gate-loop',
         logs: [],
       };
+    case 'save_planned_route': {
+      const savedName = (args.name || 'custom').trim();
+      const customRoute = {
+        name: savedName,
+        imported: true,
+        canDelete: true,
+        distanceKm: 1.5,
+        pointCount: Array.isArray(args.points) ? args.points.length : 2,
+      };
+      const customDetail = {
+        ...customRoute,
+        points: clone(Array.isArray(args.points) ? args.points : POINTS.slice(0, 2)),
+        jumps: 0,
+        jumpSegments: [],
+        warning: null,
+      };
+      return {
+        routes: [...clone(routes), customRoute],
+        selected: customDetail,
+        selectedName: savedName,
+        logs: [],
+      };
+    }
     case 'delete_route':
       return {
         routes: [clone(routes[0])],
@@ -213,7 +238,7 @@ function handle(command, args) {
     case 'check_update':
       return '当前 v4.5.0 已是最新版本';
     case 'open_planner':
-      return { notice: '规划器已打开：导出 TXT 后通过「导入 TXT」添加' };
+      return { url: 'http://127.0.0.1:65535/planner', notice: null };
     case 'preview_map':
       return { url: 'http://127.0.0.1:65535/preview', notice: null };
     case 'start_task':

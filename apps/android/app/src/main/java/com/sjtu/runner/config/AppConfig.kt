@@ -1,7 +1,9 @@
 package com.sjtu.runner.config
 
+import com.sjtu.runner.BuildConfig
+
 object AppConfig {
-    const val VERSION_NAME = "4.5.0"
+    val VERSION_NAME: String = BuildConfig.VERSION_NAME
 
     const val GITHUB_REPO = "JackyTJie/SJTURunningMan_Advanced_Edition"
     const val GITHUB_REPO_URL = "https://github.com/$GITHUB_REPO"
@@ -20,8 +22,12 @@ object AppConfig {
 
     const val MAX_RUN_TIMES = 30
     const val MAX_DISTANCE_KM = 5.0
-    const val MIN_DISTANCE_KM = 1.0
+    const val MIN_DISTANCE_KM = 1.2
     const val DEFAULT_DISTANCE_KM = 4.0
+    const val MIN_PACE_SEC = 180
+    const val MAX_PACE_SEC = 540
+    const val DEFAULT_PACE_MIN_SEC = 270
+    const val DEFAULT_PACE_MAX_SEC = 360
     const val DEFAULT_RUN_HOUR = 8
     const val DEFAULT_RUN_MINUTE = 0
     const val DEFAULT_RUN_SECOND = 0

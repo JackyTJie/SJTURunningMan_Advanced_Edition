@@ -1,6 +1,7 @@
 pub mod api;
 pub mod commands;
 pub mod maps;
+mod motion;
 pub mod preview;
 pub mod qr;
 pub mod route;

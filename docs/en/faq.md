@@ -37,7 +37,7 @@ For Windows, review the source and use More info → Run anyway if appropriate. 
 
 ### Route preview does not open
 
-The in-app preview works offline. The map button embeds an OpenStreetMap map from a loopback-only HTTP page inside the preview card, allowing OSM's required Referer, and no longer opens the system browser or shows an engine switch/status bar. If tiles fail to load, check access to Leaflet/OSM; the card reports failures while retaining the track, and reopening the map after restarting the client is enough. If an old map still shows “403 / Access blocked”, make sure it is not the old `file://` page; see [desktop.md](desktop.md).
+The in-app preview works offline. The map button embeds an online map from a loopback-only HTTP page inside the preview card (loading Leaflet via `npmmirror -> bootcdn -> unpkg` mirrors, defaulting to AutoNavi tiles with automatic OpenStreetMap fallback), without opening the system browser. If tiles fail to load, check network connectivity; the card reports failures while retaining the track. If an old map still shows “403 / Access blocked”, make sure it is not the old `file://` page; see [desktop.md](desktop.md).
 
 ### Missing executable icon
 

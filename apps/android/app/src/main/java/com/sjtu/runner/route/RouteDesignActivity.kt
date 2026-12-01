@@ -10,6 +10,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -62,6 +63,8 @@ class RouteDesignActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun RouteDesignScreen(onBackPressed: () -> Unit) {
+        val darkTheme = isSystemInDarkTheme()
+        val themeScript = if (darkTheme) "window.setTheme('dark')" else "window.setTheme('light')"
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -128,11 +131,26 @@ class RouteDesignActivity : ComponentActivity() {
                                 }
                             }
 
-                            webViewClient = WebViewClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: android.webkit.WebResourceRequest?
+                                ): Boolean {
+                                    val url = request?.url?.toString() ?: return true
+                                    return !url.startsWith("file:///android_asset/")
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    view?.evaluateJavascript(themeScript, null)
+                                }
+                            }
 
                             addJavascriptInterface(AndroidBridge(), "AndroidInterface")
                             loadUrl("file:///android_asset/route_design.html")
                         }.also { webView = it }
+                    },
+                    update = { view ->
+                        view.evaluateJavascript(themeScript, null)
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -144,19 +162,23 @@ class RouteDesignActivity : ComponentActivity() {
         @JavascriptInterface
         fun onSaveRoute(routeName: String, pointsJson: String) {
             if (isSaving) return
+            val cleanName = routeName.trim()
+            if (cleanName.isEmpty() || cleanName.length > 64 || pointsJson.length > 2 * 1024 * 1024) {
+                return
+            }
             isSaving = true
 
             runOnUiThread {
                 lifecycleScope.launch {
                     try {
                         val points = parsePointsJson(pointsJson)
-                        if (points.isEmpty()) {
-                            Toast.makeText(this@RouteDesignActivity, "坐标点无效", Toast.LENGTH_SHORT).show()
+                        if (points.size < 2 || points.size > 30_000) {
+                            Toast.makeText(this@RouteDesignActivity, "坐标点数量无效（需 2–30000 个点）", Toast.LENGTH_SHORT).show()
                             isSaving = false
                             return@launch
                         }
 
-                        val route = routeManager.saveCustomRoute(routeName, points)
+                        val route = routeManager.saveCustomRoute(cleanName, points)
                         if (route != null) {
                             Toast.makeText(
                                 this@RouteDesignActivity,

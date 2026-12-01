@@ -127,6 +127,8 @@ struct RunConfig: Equatable {
     var second: Int = AppConfig.defaultRunSecond
     var startDate: Date = Calendar.current.startOfDay(for: Date())
     var routeDecision: RouteDecision?
+    var paceMinSec: Int = AppConfig.defaultPaceMinSec
+    var paceMaxSec: Int = AppConfig.defaultPaceMaxSec
 
     static func == (lhs: RunConfig, rhs: RunConfig) -> Bool {
         lhs.days == rhs.days &&
@@ -135,7 +137,9 @@ struct RunConfig: Equatable {
         lhs.minute == rhs.minute &&
         lhs.second == rhs.second &&
         lhs.startDate == rhs.startDate &&
-        lhs.routeDecision == rhs.routeDecision
+        lhs.routeDecision == rhs.routeDecision &&
+        lhs.paceMinSec == rhs.paceMinSec &&
+        lhs.paceMaxSec == rhs.paceMaxSec
     }
 }
 
