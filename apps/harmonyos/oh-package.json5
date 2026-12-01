@@ -1,7 +1,7 @@
 {
   "modelVersion": "5.0.0",
   "name": "sjturunningman_harmonyos",
-  "version": "4.5.0",
+  "version": "4.5.1",
   "description": "SJTU 一键校园跑工具（学习/研究用途）HarmonyOS NEXT 移植版，由 Android 原生工程迁移而来。",
   "main": "",
   "author": "SJTURunningMan",

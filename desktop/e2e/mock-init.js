@@ -125,7 +125,7 @@ function handle(command, args) {
   switch (command) {
     case 'bootstrap':
       return {
-        version: 'v4.5.0',
+        version: 'v4.5.1',
         date: '2026-10-21',
         settings: {
           dark: false,
@@ -236,7 +236,7 @@ function handle(command, args) {
     case 'verify_code':
       return { verified: true, locked: false, message: '二次验证成功' };
     case 'check_update':
-      return '当前 v4.5.0 已是最新版本';
+      return '当前 v4.5.1 已是最新版本';
     case 'open_planner':
       return { url: 'http://127.0.0.1:65535/planner', notice: null };
     case 'preview_map':
