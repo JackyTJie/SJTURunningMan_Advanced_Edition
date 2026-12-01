@@ -1,7 +1,9 @@
 package com.sjtu.runner.config
 
+import com.sjtu.runner.BuildConfig
+
 object AppConfig {
-    const val VERSION_NAME = "4.5.0"
+    val VERSION_NAME: String = BuildConfig.VERSION_NAME
 
     const val GITHUB_REPO = "JackyTJie/SJTURunningMan_Advanced_Edition"
     const val GITHUB_REPO_URL = "https://github.com/$GITHUB_REPO"

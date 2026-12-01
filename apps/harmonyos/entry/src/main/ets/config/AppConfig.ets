@@ -5,7 +5,7 @@
  */
 export class AppConfig {
   /** 版本号（与 AppScope/app.json5 的 versionName 保持一致） */
-  static readonly VERSION_NAME: string = '4.5.0';
+  static readonly VERSION_NAME: string = '4.5.1';
   static readonly GITHUB_REPO: string = 'JackyTJie/SJTURunningMan_Advanced_Edition';
   static readonly GITHUB_REPO_URL: string = 'https://github.com/JackyTJie/SJTURunningMan_Advanced_Edition';
   static readonly GITHUB_RELEASES_API: string =
@@ -68,7 +68,7 @@ export class AppConfig {
 
   /**
    * 鸿蒙端维护者署名。
-   * 与 CREDITS 分开：CREDITS 的四人名单四端一致，鸿蒙端维护者只在鸿蒙端展示。
+   * 与 CREDITS 分开：CREDITS 的三人名单四端一致，鸿蒙端维护者只在鸿蒙端展示。
    */
   static readonly HARMONYOS_CREDITS: string = '鸿蒙版维护：Github@AetherWish';
 }
