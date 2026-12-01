@@ -29,7 +29,7 @@ function snapPace(sec: number): number {
 
 /**
  * 动态配速区间滑块（3'00"–9'00"/km）。
- * 横轴左慢（9'00"·蓝）右快（3'00"·紫），越往快端滑动越呈紫色。
+ * 横轴左慢（9'00"·淡蓝）右快（3'00"·深蓝），与主色调保持一致。
  */
 export function PaceRangeSlider({
   paceMin,

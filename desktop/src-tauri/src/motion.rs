@@ -277,8 +277,13 @@ pub(crate) fn generate_with_pace(
     // 未传自定义区间时保持 v2 原始随机序列以通过跨平台一致性夹具；
     // 传入用户动态配速区间时采用体育学渐进疲劳曲线（前稳后缓降，且锁在有效区间内）。
     let (base, drift, custom_end_v, rule_floor) = if let Some((p_min, p_max)) = pace_range {
-        let safe_low = (1000.0 / max + 0.18).max(0.5);
-        let safe_high = (1000.0 / min - 0.18).min(5.2);
+        let raw_safe_low = (1000.0 / max + 0.18).max(0.5);
+        let raw_safe_high = (1000.0 / min - 0.18).min(5.2);
+        let (safe_low, safe_high) = if raw_safe_low < raw_safe_high {
+            (raw_safe_low, raw_safe_high)
+        } else {
+            (low, high)
+        };
         let v_slow = (1000.0 / p_max).clamp(safe_low, safe_high);
         let v_fast = (1000.0 / p_min).clamp(safe_low, safe_high);
         let (v_lo, v_hi) = if v_slow <= v_fast {

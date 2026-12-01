@@ -1,5 +1,5 @@
 use crate::{api::Session, route::Point, settings::RunConfig};
-use chrono::{Duration, Local, NaiveDate, TimeZone};
+use chrono::{Duration, FixedOffset, NaiveDate, TimeZone};
 use rand::Rng;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -202,10 +202,11 @@ pub fn run(
         }
         let date = *date;
         let offset = rand::rng().random_range(-25..=25) * 60 + rand::rng().random_range(-30..=30);
-        let start = Local
+        let cst = FixedOffset::east_opt(8 * 3600).expect("UTC+8 一定有效");
+        let start = cst
             .from_local_datetime(&(date.and_time(config.time) + Duration::seconds(offset)))
             .single()
-            .ok_or("该本地时间无效或处于夏令时切换区间")?
+            .ok_or("该北京时间无效")?
             .timestamp_millis();
         emit(Event::Log(format!(
             "生成第 {}/{} 条记录 · {}",
@@ -213,7 +214,12 @@ pub fn run(
             total,
             date
         )));
-        let preview = generate(points, config, user, start, &rules)?;
+        let upload_user = if token.is_empty() {
+            user
+        } else {
+            token.as_str()
+        };
+        let preview = generate(points, config, upload_user, start, &rules)?;
         let payload = preview.payload.clone();
         emit(Event::Preview(preview));
         if stopped() {

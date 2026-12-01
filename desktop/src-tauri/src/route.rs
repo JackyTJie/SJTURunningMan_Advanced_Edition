@@ -218,6 +218,7 @@ pub fn corrected(points: &[Point]) -> Vec<Point> {
         .collect()
 }
 
+#[cfg(test)]
 pub fn resample(points: &[Point], target_m: f64, step_m: f64) -> Result<Vec<Point>, String> {
     let route_distance = distance(points);
     if points.len() < 2

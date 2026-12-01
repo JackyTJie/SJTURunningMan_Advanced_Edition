@@ -762,7 +762,14 @@ pub fn preview_map(
         Some(data) => data.points.clone(),
         None => {
             let config = request.config().or_else(|_| {
-                RunConfig::parse("1", &request.distance, &settings::yesterday(), "08:00:00")
+                RunConfig::parse_with_pace(
+                    "1",
+                    &request.distance,
+                    &settings::yesterday(),
+                    "08:00:00",
+                    request.pace_min_s,
+                    request.pace_max_s,
+                )
             })?;
             let source = prepared_points(&route.points, request.smart_fit);
             let data = task::generate(
