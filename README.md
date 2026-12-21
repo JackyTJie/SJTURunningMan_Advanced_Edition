@@ -18,6 +18,7 @@
   <p>
     <img alt="Route Preview" src="https://img.shields.io/badge/Route%20Preview-AMap%20%2F%20OSM-D97706" />
     <img alt="Routes" src="https://img.shields.io/badge/Routes-Default%20%2B%20Import-2A6F97" />
+    <a href="LICENSE"><img alt="License: MITNC-1.0" src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" /></a>
   </p>
 </div>
 
@@ -119,6 +120,12 @@ pnpm --dir desktop tauri dev
 ## 致谢
 
 感谢 [@Labyrinth0419](https://github.com/Labyrinth0419)、[@accelerator-s](https://github.com/accelerator-s) 以及诸位贡献者。完整名单见 [docs/credits.md](docs/credits.md)。
+
+## 许可证
+
+本项目采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。授权范围限于 JackyTJie 的原创内容及其他权利人同意按本协议发布的贡献。历史贡献须经权利人同意才纳入授权范围。第三方代码、字体和其他资源沿用各自的许可，参见[桌面端第三方声明](desktop/THIRD_PARTY_NOTICES.md)。
+
+MITNC-1.0 不向 Anthropic 及第 2 条列明的其他主体授予权利。其他用户在遵守条款的前提下可以修改、分发和商用。再分发时须保留版权声明、许可声明和第 2 条，衍生作品也须遵守该条。下文的学习与研究用途说明是项目定位，具体授权以许可证为准。
 
 ## 免责声明
 

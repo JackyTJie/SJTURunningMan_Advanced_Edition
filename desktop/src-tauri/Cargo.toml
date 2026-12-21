@@ -5,6 +5,7 @@ edition = "2021"
 rust-version = "1.95"
 description = "SJTU RunningMan desktop client (Tauri 2 + React 19)"
 publish = false
+license-file = "../../LICENSE"
 build = "build.rs"
 
 [lib]
