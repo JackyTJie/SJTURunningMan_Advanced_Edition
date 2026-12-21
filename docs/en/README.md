@@ -28,6 +28,7 @@ This directory is the English mirror of the project documentation. The root [REA
 
 | File | Content |
 | --- | --- |
+| [LICENSE](../../LICENSE) | MITNC-1.0 covers original work by JackyTJie and contributions whose rights holders have agreed to these terms. Third-party materials retain their own licenses. |
 | [CONTRIBUTING.md](../../CONTRIBUTING.md) | Branching, commits, build prerequisites, PR checklist |
 | [SECURITY.md](../../SECURITY.md) | Vulnerability reporting and credential safety |
 | [AGENTS.md](../../AGENTS.md) | Repository map for AI coding assistants |

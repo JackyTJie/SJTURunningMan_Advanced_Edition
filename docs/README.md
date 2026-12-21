@@ -28,6 +28,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
+| [LICENSE](../LICENSE) | MITNC-1.0，适用范围见[项目许可说明](../README.md#许可证) |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 如何参与贡献：分支、提交、构建前置、PR 自检 |
 | [SECURITY.md](../SECURITY.md) | 漏洞报告通道与凭据安全须知 |
 | [AGENTS.md](../AGENTS.md) | 给 AI 编码助手（Claude Code / Cursor 等）的仓库地图 |

@@ -1,6 +1,7 @@
 {
   "name": "sjturunningman-desktop",
   "private": true,
+  "license": "SEE LICENSE IN ../LICENSE",
   "version": "4.5.1",
   "type": "module",
   "scripts": {
