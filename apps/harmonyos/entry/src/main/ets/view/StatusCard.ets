@@ -6,9 +6,6 @@
  * 1. Android 用 rotate 动画画进度圈，这里用系统 LoadingProgress（原生等价物）；
  * 2. 进度比例在本组件内按 current/total 计算，不依赖 TaskProgress 上的访问器
  *    （属性深拷贝不会带上原型上的 getter）；
- * 3. Android 的低层容器色 cardLow 用已有颜色资源替代（本工程不新增颜色 token）：
- *    进度条轨道用 outline_variant，统计格用 card_surface + outline_variant 描边，
- *    运行中图标底衬用 brand_primary_container。
  */
 import { TaskProgress, TaskStatus, taskStatusLabel } from '../viewmodel/TaskModels';
 
@@ -72,8 +69,8 @@ export struct StatusCard {
 
         Column({ space: 2 }) {
           Text(this.headline)
-            .fontSize(19)
-            .fontWeight(FontWeight.Medium)
+            .fontSize(26)
+            .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -100,47 +97,40 @@ export struct StatusCard {
         Progress({ value: this.fraction() * 100, total: 100, type: ProgressType.Linear })
           .width('100%')
           .height(8)
+          .style({ strokeWidth: 6, enableSmoothEffect: true })
           .color($r('app.color.brand_primary'))
           .backgroundColor($r('app.color.outline_variant'))
           .margin({ top: 12 })
       }
 
-      Row({ space: 10 }) {
-        ForEach(this.stats, (item: StatItem) => {
-          Row() {
-            Column({ space: 2 }) {
-              Text(item.label)
-                .fontSize(11)
-                .fontColor($r('app.color.text_secondary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-              Text(item.value)
-                .fontSize(16)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text_primary'))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width('100%')
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-            .borderRadius(14)
-            .backgroundColor($r('app.color.card_surface'))
-            .border({ width: 1, color: $r('app.color.outline_variant') })
-            .alignItems(HorizontalAlign.Start)
+      Row({ space: 8 }) {
+        ForEach(this.stats, (item: StatItem, index: number) => {
+          Column({ space: 4 }) {
+            Text(item.label)
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+            Text(item.value)
+              .maxFontSize(16)
+              .minFontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          .layoutWeight(1)
-        }, (item: StatItem) => item.label)
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(index === 2 ? 5 : (index === 1 ? 3 : 2))
+        }, (item: StatItem) => item.label + item.value)
       }
       .width('100%')
-      .margin({ top: 14 })
+      .margin({ top: 18 })
     }
     .width('100%')
     .padding(18)
     .borderRadius(20)
-    .backgroundColor($r('app.color.card_surface'))
-    .border({ width: 1, color: $r('app.color.outline_variant') })
+    .linearGradient({
+      angle: 130,
+      colors: [[$r('app.color.brand_primary_container'), 0], [$r('app.color.card_surface'), 1]]
+    })
     .alignItems(HorizontalAlign.Start)
   }
 }

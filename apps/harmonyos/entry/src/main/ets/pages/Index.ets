@@ -12,6 +12,7 @@ import { MainViewModel } from '../viewmodel/MainViewModel';
 import { LogLevel } from '../viewmodel/TaskModels';
 import { AppConfig } from '../config/AppConfig';
 import { CookieService } from '../service/CookieService';
+import { FloatingSurface, SurfaceRole, reveal } from '../view/Surface';
 import { APP_HEADER_HEIGHT } from '../view/CommonComponents';
 
 const DOMAIN: number = 0x0000;
@@ -32,16 +33,15 @@ const PREF_COMMITMENT_ACCEPTED: string = 'commitment_accepted';
  *
  * 说明：此前用 HdsTabs 悬浮页签承载“开润/账号”，现按需求取消底部页签，
  * 账号入口（登录状态/退出登录）与“关于”统一收进标题栏右上角图标按钮。
- *
- * 关于 HDS / 沉浸光感：旧实现用 UI Design Kit 的 HdsNavigation + hdsMaterial 渲染
- * 沉浸光感标题栏，但该 Kit（连同 ArkUI 的 uiMaterial.ImmersiveMaterial）只在更晚的
- * SDK 里才有；本工程按 API 21（HarmonyOS 6.0.1）构建，故改用原生 Navigation + 自绘标题栏，
- * 视觉降级为普通的实色标题栏与卡片。要恢复沉浸光感需升级 DevEco Studio / SDK 到含
- * UIDesignKit 的版本，并用 'x.y.z(API级别)' 形式回写 compileSdkVersion。
  */
 @Entry
 @Component
 struct Index {
+  @StorageProp('safeTop') safeTop: number = 0;
+  @StorageProp('safeBottom') safeBottom: number = 0;
+  @StorageProp('safeLeft') safeLeft: number = 0;
+  @StorageProp('safeRight') safeRight: number = 0;
+  private headerSurface: FloatingSurface = new FloatingSurface(SurfaceRole.NavigationTitle);
   private viewModel: MainViewModel = MainViewModel.getInstance();
   /** 主导航栈：登录 / 路线设计 / 关于 二级页均挂载于此 */
   private pathStack: NavPathStack = new NavPathStack();
@@ -120,11 +120,13 @@ struct Index {
         .scrollable(ScrollDirection.Vertical)
         .scrollBar(BarState.Auto)
         .width('100%')
-        .constraintSize({ maxHeight: 300 })
+        .constraintSize({ maxHeight: 320 })
+        .flexShrink(1)
         .align(Alignment.TopStart)
 
         Row({ space: 8 }) {
           Checkbox()
+            .accessibilityText('我已阅读并同意使用承诺书')
             .select(this.commitmentChecked)
             .selectedColor($r('app.color.brand_primary'))
             .onChange((value: boolean) => {
@@ -149,7 +151,7 @@ struct Index {
             .onClick(() => {
               this.declineCommitment();
             })
-          Button('我承诺，进入软件')
+          Button('同意并进入')
             .fontSize(15)
             .height(44)
             .layoutWeight(1)
@@ -157,21 +159,25 @@ struct Index {
             .backgroundColor($r('app.color.brand_primary'))
             .fontColor($r('app.color.text_on_brand'))
             .enabled(this.commitmentChecked)
-            .opacity(this.commitmentChecked ? 1 : 0.5)
+            .opacity(this.commitmentChecked ? 1 : 0.45)
+            .animation({ duration: 160, curve: Curve.EaseOut })
             .onClick(() => {
               this.acceptCommitment();
             })
         }
         .width('100%')
       }
-      .width('90%')
+      .width('92%')
+      .constraintSize({ maxWidth: 460, maxHeight: '94%' })
       .padding(20)
       .borderRadius(24)
+      .transition(reveal())
       .backgroundColor($r('app.color.card_surface'))
     }
     .width('100%')
     .height('100%')
     .backgroundColor('#99000000')
+    .transition(TransitionEffect.OPACITY.animation({ duration: 180 }))
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
@@ -231,15 +237,12 @@ struct Index {
     })
   }
 
-  /**
-   * 顶部标题栏：标题与右上角两个图标按钮同一行（原本由 HDS MINI 标题模式提供）。
-   * 它是布局中的实体节点（AppHeader 高度 APP_HEADER_HEIGHT），不是悬浮层。
-   */
+  // API 26 的光感材质需要挂载到 Navigation 的标题栏作用域内。
   @Builder
   TitleBar() {
     Row({ space: 4 }) {
       Text('开润')
-        .fontSize(20)
+        .fontSize(24)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
@@ -247,38 +250,43 @@ struct Index {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-      this.ActionIcon(
-        $r('sys.symbol.figure_run'),
-        '去跑步',
-        (): void => {
-          this.pathStack.pushPathByName('GoRun', null);
-        }
-      )
-      this.ActionIcon(
-        $r('sys.symbol.calendar'),
-        '学期日历',
-        (): void => {
-          this.pathStack.pushPathByName('Semester', null);
-        }
-      )
-      this.ActionIcon(
-        $r('sys.symbol.person_crop_circle_fill_1'),
-        this.viewModel.loginState ? '账号' : '登录',
-        (): void => {
-          this.onAccountEntry();
-        }
-      )
-      this.ActionIcon(
-        $r('sys.symbol.info_circle'),
-        '关于',
-        (): void => {
-          this.pathStack.pushPathByName('About', null);
-        }
-      )
+      Row() {
+        this.ActionIcon(
+          $r('sys.symbol.figure_run'),
+          '去跑步',
+          (): void => {
+            this.pathStack.pushPathByName('GoRun', null);
+          }
+        )
+        this.ActionIcon(
+          $r('sys.symbol.calendar'),
+          '学期日历',
+          (): void => {
+            this.pathStack.pushPathByName('Semester', null);
+          }
+        )
+        this.ActionIcon(
+          $r('sys.symbol.person_crop_circle_fill_1'),
+          this.viewModel.loginState ? '账号' : '登录',
+          (): void => {
+            this.onAccountEntry();
+          }
+        )
+        this.ActionIcon(
+          $r('sys.symbol.info_circle'),
+          '关于',
+          (): void => {
+            this.pathStack.pushPathByName('About', null);
+          }
+        )
+      }
+      .borderRadius(24)
+      .padding({ left: 4, right: 4 })
+      .attributeModifier(this.headerSurface)
     }
     .width('100%')
     .height(APP_HEADER_HEIGHT)
-    .padding({ left: 16, right: 8 })
+    .padding({ left: 16, right: 16 })
     .alignItems(VerticalAlign.Center)
     .backgroundColor($r('app.color.page_background'))
   }
@@ -304,23 +312,14 @@ struct Index {
     // CommitmentDialog 渲染在 Scaffold 之外，覆盖含顶栏的整屏）
     Stack() {
       Navigation(this.pathStack) {
-        Column() {
-          this.TitleBar()
-          // 一级页内容占据标题栏之外的剩余高度（RunScreen 自身按 100% 高度布局）
-          Column() {
-            RunScreen({ navStack: this.pathStack })
-          }
-          .width('100%')
-          .layoutWeight(1)
-        }
-        .width('100%')
-        .height('100%')
-        .alignItems(HorizontalAlign.Start)
+        RunScreen({ navStack: this.pathStack })
       }
       .mode(NavigationMode.Stack)
+      .expandSafeArea([], [])
+      .enabled(this.commitmentAccepted)
       .navDestination(this.PageMap)
-      // 标题栏由本页自绘（TitleBar），关闭 Navigation 自带标题栏避免出现两条
-      .hideTitleBar(true)
+      .title({ builder: this.TitleBar, height: APP_HEADER_HEIGHT })
+      .hideBackButton(true)
       .hideToolBar(true)
       .width('100%')
       .height('100%')
@@ -332,6 +331,12 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+    // 以完整窗口作为坐标系，导航栈与弹窗共用一次系统避让。
+    .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT])
+    .padding({
+      top: this.safeTop + 'px', bottom: this.safeBottom + 'px',
+      left: this.safeLeft + 'px', right: this.safeRight + 'px'
+    })
     .backgroundColor($r('app.color.page_background'))
   }
 }

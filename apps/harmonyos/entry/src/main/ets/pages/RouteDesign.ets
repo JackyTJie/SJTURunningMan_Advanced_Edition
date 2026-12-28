@@ -107,6 +107,8 @@ export struct RouteDesignPage {
           controller: this.controller
         })
     }
+    .expandSafeArea([], [])
     .title('设计路线')
+    .backgroundColor($r('app.color.page_background'))
   }
 }

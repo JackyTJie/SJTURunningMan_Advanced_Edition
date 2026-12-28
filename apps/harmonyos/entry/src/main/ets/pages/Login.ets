@@ -107,7 +107,8 @@ export struct LoginPage {
         Progress({ value: this.progressValue, total: 100, type: ProgressType.Linear })
           .color($r('app.color.brand_primary'))
           .width('100%')
-          .height(2)
+          .height(3)
+          .style({ strokeWidth: 3, enableSmoothEffect: true })
           .visibility(this.progressValue < 100 ? Visibility.Visible : Visibility.None)
 
         if (this.cookiesCleared) {
@@ -155,6 +156,7 @@ export struct LoginPage {
           }
           .width('100%')
           .layoutWeight(1)
+          .accessibilityText('正在准备登录页面')
           .justifyContent(FlexAlign.Center)
         }
       }
@@ -162,6 +164,7 @@ export struct LoginPage {
       .height('100%')
       .backgroundColor($r('app.color.page_background'))
     }
+    .expandSafeArea([], [])
     .title('JAccount 登录')
   }
 }

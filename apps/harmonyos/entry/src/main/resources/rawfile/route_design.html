@@ -7,7 +7,7 @@
     <title>设计跑步路线</title>
     <style>
         :root {
-            --primary: #01689B;
+            --primary: #105FC3;
             --on-primary: #FFFFFF;
             --error: #DC2626;
             --bg: #F8FAFC;
@@ -21,7 +21,7 @@
         }
         @media (prefers-color-scheme: dark) {
             html:not([data-theme='light']) {
-                --primary: #7CC4FA;
+                --primary: #9BC7FF;
                 --on-primary: #002740;
                 --error: #F87171;
                 --bg: #14161A;
@@ -36,7 +36,7 @@
             html:not([data-theme='light']) .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.9) contrast(.92); }
         }
         html[data-theme='dark'] {
-            --primary: #7CC4FA;
+            --primary: #9BC7FF;
             --on-primary: #002740;
             --error: #F87171;
             --bg: #14161A;
@@ -112,7 +112,7 @@
             flex-shrink: 0;
         }
         .pill-btn {
-            height: 30px;
+            height: 40px;
             padding: 0 11px;
             border-radius: 999px;
             border: 1px solid var(--border);
@@ -171,7 +171,7 @@
         }
         .btn {
             flex: 1;
-            height: 36px;
+            height: 44px;
             border: 1px solid var(--border);
             border-radius: 12px;
             font-size: 13px;
@@ -204,8 +204,8 @@
             z-index: 999;
         }
         .map-btn {
-            width: 42px;
-            height: 42px;
+            width: 46px;
+            height: 46px;
             border-radius: 50%;
             background: var(--glass-bg);
             backdrop-filter: blur(18px);
@@ -238,6 +238,29 @@
             white-space: nowrap;
         }
         .toast.show { opacity: 1; }
+        #toolbar {
+            max-width: 600px;
+            margin-inline: auto;
+            max-height: calc(100% - 24px);
+            overflow: auto;
+            overscroll-behavior: contain;
+        }
+        #pillSummary { overflow: hidden; text-overflow: ellipsis; }
+        button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        @media (max-width: 370px) {
+            .pill-btn { padding-inline: 8px; }
+            .stats-row { flex-wrap: wrap; gap: 6px; }
+            .btn { padding-inline: 2px; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            .toolbar-body { animation: reveal 180ms ease-out; }
+            @keyframes reveal { from { opacity: 0; transform: translateY(-6px); } }
+            button { transition: transform 120ms ease, opacity 160ms ease; }
+            button:enabled:active { transform: scale(.95); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #toolbar, .toast { transition: none; }
+        }
     </style>
 </head>
 <body>
@@ -249,13 +272,13 @@
             </div>
             <div class="head-actions">
                 <button class="pill-btn" id="quickUndoBtn" onclick="undoLastPoint()" disabled>撤销</button>
-                <button class="pill-btn" id="toggleBtn" onclick="toggleToolbar()">展开</button>
+                <button class="pill-btn" id="toggleBtn" aria-expanded="false" aria-controls="routeOptions" onclick="toggleToolbar()">展开</button>
                 <button class="pill-btn pill-btn-primary" id="quickSaveBtn" onclick="saveRoute()" disabled>保存</button>
             </div>
         </div>
 
-        <div class="toolbar-body">
-            <input type="text" id="routeName" class="route-name-input" placeholder="输入路线名称，例如：南区体育场" autocomplete="off">
+        <div class="toolbar-body" id="routeOptions">
+            <input type="text" id="routeName" aria-label="路线名称" class="route-name-input" placeholder="输入路线名称，例如：南区体育场" autocomplete="off">
             <div class="stats-row">
                 <span>点数 <strong id="pointCount">0</strong></span>
                 <span>里程 <strong id="routeDist">0.00 km</strong></span>
@@ -278,7 +301,7 @@
         <button class="map-btn" onclick="centerLocation()" aria-label="定位">◎</button>
     </div>
 
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="status"></div>
 
     <script>
         var PI = 3.1415926535897932384626;
@@ -367,6 +390,7 @@
         function setCollapsed(collapsed) {
             var toolbar = document.getElementById('toolbar');
             toolbar.classList.toggle('collapsed', collapsed);
+            document.getElementById('toggleBtn').setAttribute('aria-expanded', String(!collapsed));
             document.getElementById('toggleBtn').textContent = collapsed ? '展开' : '收起';
         }
         function toggleToolbar() {

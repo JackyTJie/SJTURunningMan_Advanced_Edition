@@ -20,6 +20,11 @@ export struct SemesterProgressCard {
   /** 完成率文本，如 `45.6%`；缺失时 `--` */
   @Prop percentText: string = '--';
 
+  private percent(): number {
+    const value = Number.parseFloat(this.percentText);
+    return Number.isFinite(value) ? Math.max(0, Math.min(value, 100)) : 0;
+  }
+
   @Builder
   Metric(label: string, value: string) {
     Column({ space: 2 }) {
@@ -27,7 +32,8 @@ export struct SemesterProgressCard {
         .fontSize(11)
         .fontColor($r('app.color.text_secondary'))
       Text(value)
-        .fontSize(22)
+        .maxFontSize(22)
+        .minFontSize(14)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.brand_primary'))
         .maxLines(1)
@@ -46,21 +52,30 @@ export struct SemesterProgressCard {
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-        Text(this.loggedIn ? '登录状态下自动同步，只读展示当前学期。' : '登录账号后自动同步本学期数据。')
+        Text(this.loggedIn ? '自动同步' : '登录后自动同步')
           .fontSize(12)
           .fontColor($r('app.color.text_secondary'))
           .layoutWeight(1)
+          .textAlign(TextAlign.End)
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(14)
+          .fontColor([$r('app.color.text_secondary')])
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      Divider()
-        .color($r('app.color.outline_variant'))
-        .margin({ top: 2, bottom: 2 })
-
       Row({ space: 14 }) {
         this.Metric('达标公里', this.kmText)
         this.Metric('完成率', this.percentText)
+        if (this.percentText !== '--') {
+          Progress({ value: this.percent(), total: 100, type: ProgressType.Ring })
+            .width(44)
+            .height(44)
+            .color($r('app.color.brand_primary'))
+            .backgroundColor($r('app.color.brand_primary_container'))
+            .style({ strokeWidth: 5, enableSmoothEffect: true })
+            .accessibilityLevel('no')
+        }
       }
       .width('100%')
     }
@@ -68,7 +83,6 @@ export struct SemesterProgressCard {
     .padding(16)
     .borderRadius(20)
     .backgroundColor($r('app.color.card_surface'))
-    .border({ width: 1, color: $r('app.color.outline_variant') })
     .alignItems(HorizontalAlign.Start)
   }
 }
@@ -84,18 +98,38 @@ export struct SemesterCalendarCard {
   /** 按周展开的日历行（每行 7 格） */
   @Prop weeks: CalendarWeek[] = [];
 
+  private dayLabel(state: DayState): string {
+    return state === DayState.VALID ? '已计入' : (state === DayState.INVALID ? '未计入' : '未跑');
+  }
+
+  @Builder
+  Legend(state: DayState) {
+    Row({ space: 5 }) {
+      Row()
+        .width(12)
+        .height(12)
+        .borderRadius(6)
+        .backgroundColor(this.cellBackground(state))
+        .border({ width: state === DayState.INVALID ? 1 : 0, color: $r('app.color.brand_primary') })
+      Text(this.dayLabel(state))
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+    }
+  }
+
   @Builder
   DayCell(day: CalendarDay) {
     Column() {
       if (day.day > 0) {
         Text(`${day.day}`)
-          .fontSize(11)
+          .fontSize(13)
+          .accessibilityText(day.day + '日，' + this.dayLabel(day.state))
           .fontWeight(day.state === DayState.VALID ? FontWeight.Medium : FontWeight.Normal)
           .fontColor($r('app.color.calendar_ink'))
           .textAlign(TextAlign.Center)
-          .width(24)
-          .height(24)
-          .borderRadius(12)
+          .width(28)
+          .height(28)
+          .borderRadius(14)
           .backgroundColor(this.cellBackground(day.state))
           .border({
             width: day.state === DayState.INVALID ? 1 : 0,
@@ -104,7 +138,7 @@ export struct SemesterCalendarCard {
       }
     }
     .layoutWeight(1)
-    .height(26)
+    .height(32)
     .justifyContent(FlexAlign.Center)
   }
 
@@ -124,14 +158,16 @@ export struct SemesterCalendarCard {
         SymbolGlyph($r('sys.symbol.calendar'))
           .fontSize(18)
           .fontColor([$r('app.color.brand_primary')])
-        Text('学期日历')
+        Text('打卡记录')
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-        Text(this.loggedIn ? '实心绿=计入成绩，描边=无效记录，灰=未跑。' : '登录后显示本学期打卡记录。')
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-          .layoutWeight(1)
+        if (!this.loggedIn) {
+          Text('登录后同步本学期数据')
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+            .layoutWeight(1)
+        }
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -139,6 +175,15 @@ export struct SemesterCalendarCard {
       Divider()
         .color($r('app.color.outline_variant'))
         .margin({ top: 2, bottom: 2 })
+
+      if (this.loggedIn) {
+        Row({ space: 16 }) {
+          this.Legend(DayState.VALID)
+          this.Legend(DayState.INVALID)
+          this.Legend(DayState.NONE)
+        }
+        .width('100%')
+      }
 
       // 星期表头
       Row() {
@@ -155,12 +200,14 @@ export struct SemesterCalendarCard {
       Column({ space: 2 }) {
         ForEach(this.weeks, (week: CalendarWeek, index: number) => {
           Column({ space: 2 }) {
-            // 每月第一行带月份标题，其余行留空（高度一致，避免行距忽大忽小）
-            Text(week.title)
-              .fontSize(11)
-              .fontColor($r('app.color.text_secondary'))
-              .width('100%')
-              .height(week.title.length > 0 ? 16 : 0)
+            if (week.title.length > 0) {
+              Text(week.title)
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+                .width('100%')
+                .padding({ top: 12, bottom: 6 })
+            }
             Row() {
               ForEach(week.days, (day: CalendarDay) => {
                 this.DayCell(day)
@@ -169,11 +216,11 @@ export struct SemesterCalendarCard {
             .width('100%')
           }
           .width('100%')
-        }, (week: CalendarWeek, index: number) => `${index}-${week.title}`)
+        }, (week: CalendarWeek, index: number) => `${index}-${week.title}-${week.days.map((day: CalendarDay) => day.day * 10 + day.state).join(',')}`)
       }
       .width('100%')
 
-      if (this.weeks.length === 0) {
+      if (this.loggedIn && this.weeks.length === 0) {
         Text('服务器未返回本学期起止日期。')
           .fontSize(12)
           .fontColor($r('app.color.text_secondary'))
@@ -184,7 +231,6 @@ export struct SemesterCalendarCard {
     .padding(16)
     .borderRadius(20)
     .backgroundColor($r('app.color.card_surface'))
-    .border({ width: 1, color: $r('app.color.outline_variant') })
     .alignItems(HorizontalAlign.Start)
   }
 }
