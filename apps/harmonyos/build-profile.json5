@@ -8,9 +8,8 @@
       {
         "name": "default",
         "signingConfig": "default",
-        // HarmonyOS 7.0（API 26），版本字符串使用 DevEco SDK 的平台版本。
-        "compileSdkVersion": "26.0.1(26.0.1)",
-        "targetSdkVersion": "26.0.1(26.0.1)",
+        // 编译 SDK 跟随 DevEco Studio，API 26 起目标版本使用三段式版本号。
+        "targetSdkVersion": "26.0.0",
         // 最低兼容 HarmonyOS 6.0（API 20）
         "compatibleSdkVersion": "6.0.0(20)",
         "runtimeOS": "HarmonyOS",
