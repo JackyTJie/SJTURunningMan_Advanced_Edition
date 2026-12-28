@@ -1,3 +1,4 @@
+import { FloatingSurface, reveal } from '../view/Surface';
 import { abilityAccessCtrl, bundleManager, common, Permissions, Want } from '@kit.AbilityKit';
 import { geoLocationManager } from '@kit.LocationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -52,6 +53,7 @@ export struct GoRunPage {
   @State permissionGranted: boolean = false;
   @State permissionDenied: boolean = false;
   @State snapshot: LiveRunSnapshot = new LiveRunSnapshot();
+  private mapSurface: FloatingSurface = new FloatingSurface();
   @State countdown: number = 3;
   @State followCurrent: boolean = true;
   @State holdProgress: number = 0;
@@ -378,7 +380,9 @@ export struct GoRunPage {
   MetricColumn(label: string, value: string, subValue: string = '') {
     Column({ space: 2 }) {
       Text(value)
-        .fontSize(18)
+        .maxFontSize(18)
+        .minFontSize(12)
+        .maxLines(1)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
       if (subValue.length > 0) {
@@ -399,14 +403,14 @@ export struct GoRunPage {
     Column() {
       Column({ space: 14 }) {
         Stack() {
-          Circle({ width: 64, height: 64 })
-            .fill('#1F0B6BA5')
+          Row().width(64).height(64).borderRadius(32)
+            .backgroundColor($r('app.color.brand_primary_container'))
           SymbolGlyph($r('sys.symbol.location_north_up_right_circle_fill'))
             .fontSize(32)
-            .fontColor([RUN_BLUE])
+            .fontColor([$r('app.color.brand_primary')])
         }
 
-        Text('需要定位权限才能开始去跑步')
+        Text('开启定位，记录跑步轨迹')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
@@ -448,13 +452,14 @@ export struct GoRunPage {
         if (this.permissionDenied) {
           Button('已开启权限，重新检测')
             .backgroundColor(Color.Transparent)
-            .fontColor(RUN_BLUE)
+            .fontColor($r('app.color.brand_primary'))
             .onClick(() => {
               this.checkAndRequestPermission();
             })
         }
       }
       .width('90%')
+      .constraintSize({ maxWidth: 460 })
       .padding(24)
       .borderRadius(24)
       .backgroundColor($r('app.color.card_surface'))
@@ -480,42 +485,44 @@ export struct GoRunPage {
             canvasHeight: 0
           })
 
-          Row({ space: 8 }) {
+          Row({ space: 6 }) {
             Button() {
               SymbolGlyph($r('sys.symbol.chevron_left'))
                 .fontSize(20)
                 .fontColor([$r('app.color.text_primary')])
             }
             .type(ButtonType.Circle)
-            .width(38)
-            .height(38)
-            .backgroundColor($r('app.color.card_surface'))
+            .accessibilityText('返回')
+            .width(44)
+            .height(44)
+            .backgroundColor(Color.Transparent)
+            .attributeModifier(this.mapSurface)
             .onClick(() => {
               this.confirmExitActiveRun();
             })
 
             Row({ space: 6 }) {
-              Circle({ width: 8, height: 8 })
-                .fill(this.signalColor(this.snapshot.signalLevel))
+              Row().width(8).height(8).borderRadius(4)
+                .backgroundColor(this.signalColor(this.snapshot.signalLevel))
               Text(gpsSignalLabel(this.snapshot.signalLevel) +
                 (this.snapshot.accuracyM !== undefined ? ` ±${Math.round(this.snapshot.accuracyM)}m` : ''))
                 .fontSize(12)
                 .fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_primary'))
             }
-            .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+            .layoutWeight(1)
+            .justifyContent(FlexAlign.Center)
+            .padding({ left: 6, right: 6, top: 8, bottom: 8 })
             .borderRadius(20)
-            .backgroundColor($r('app.color.card_surface'))
+            .attributeModifier(this.mapSurface)
 
-            Blank()
-
-            Text(`校园跑 ≥${AppConfig.MIN_DISTANCE_KM.toFixed(2)}km`)
+            Text(`≥ ${AppConfig.MIN_DISTANCE_KM.toFixed(2)}km`)
               .fontSize(12)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.brand_primary'))
               .padding({ left: 10, right: 10, top: 7, bottom: 7 })
               .borderRadius(20)
-              .backgroundColor($r('app.color.card_surface'))
+              .attributeModifier(this.mapSurface)
 
             Button() {
               SymbolGlyph($r('sys.symbol.location_north_up_right_circle_fill'))
@@ -523,9 +530,11 @@ export struct GoRunPage {
                 .fontColor([this.followCurrent ? '#FFFFFF' : $r('app.color.text_primary')])
             }
             .type(ButtonType.Circle)
-            .width(38)
-            .height(38)
+            .width(44)
+            .height(44)
+            .accessibilityText(this.followCurrent ? '停止跟随定位' : '跟随定位')
             .backgroundColor(this.followCurrent ? RUN_BLUE : $r('app.color.card_surface'))
+            .animation({ duration: 180, curve: Curve.EaseOut })
             .onClick(() => {
               this.followCurrent = !this.followCurrent;
             })
@@ -556,6 +565,7 @@ export struct GoRunPage {
             type: ProgressType.Linear
           })
             .width('76%')
+            .style({ strokeWidth: 6, enableSmoothEffect: true })
             .height(6)
             .color((this.snapshot.distanceM / 1000.0) >= AppConfig.MIN_DISTANCE_KM ? RUN_GREEN : $r('app.color.brand_primary'))
 
@@ -565,7 +575,7 @@ export struct GoRunPage {
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor((this.snapshot.distanceM / 1000.0) >= AppConfig.MIN_DISTANCE_KM
-              ? RUN_GREEN : $r('app.color.text_secondary'))
+              ? $r('app.color.success_color') : $r('app.color.text_secondary'))
 
           Row() {
             this.MetricColumn(
@@ -582,7 +592,8 @@ export struct GoRunPage {
           if (this.holdHint.length > 0) {
             Text(this.holdHint)
               .fontSize(12)
-              .fontColor(RUN_RED)
+              .fontColor($r('app.color.error_color'))
+              .transition(reveal())
           }
 
           Row({ space: 36 }) {
@@ -596,7 +607,9 @@ export struct GoRunPage {
                 .type(ButtonType.Circle)
                 .width(74)
                 .height(74)
+                .transition(reveal())
                 .backgroundColor(RUN_BLUE)
+                .accessibilityText('暂停跑步')
                 .onClick(() => {
                   this.holdHint = '';
                   this.snapshot = this.recorder.pause();
@@ -615,7 +628,9 @@ export struct GoRunPage {
                 .type(ButtonType.Circle)
                 .width(74)
                 .height(74)
-                .backgroundColor(RUN_GREEN)
+                .transition(reveal())
+                .backgroundColor('#08775B')
+                .accessibilityText('继续跑步')
                 .onClick(() => {
                   this.holdHint = '';
                   this.snapshot = this.recorder.resume();
@@ -638,9 +653,7 @@ export struct GoRunPage {
                     .style({ strokeWidth: 5 })
 
                   Stack() {
-                    Rect({ width: 22, height: 22 })
-                      .fill('#FFFFFF')
-                      .radius(4)
+                    Row().width(22).height(22).borderRadius(4).backgroundColor('#FFFFFF')
                   }
                   .width(68)
                   .height(68)
@@ -649,6 +662,7 @@ export struct GoRunPage {
                 }
                 .width(82)
                 .height(82)
+                .accessibilityText('长按结束跑步')
                 .onTouch((event: TouchEvent) => {
                   this.handleHoldTouch(event);
                 })
@@ -677,10 +691,19 @@ export struct GoRunPage {
             .fontSize(18)
             .fontWeight(FontWeight.Medium)
             .fontColor('#D9FFFFFF')
-          Text(`${this.countdown}`)
-            .fontSize(104)
-            .fontWeight(FontWeight.Bold)
-            .fontColor('#FFFFFF')
+          Stack() {
+            ForEach([this.countdown], (tick: number) => {
+              Text(tick.toString())
+                .fontSize(104)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#FFFFFF')
+                .transition(TransitionEffect.asymmetric(
+                  TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.78, y: 0.78 }))
+                    .animation({ duration: 220, curve: Curve.EaseOut }),
+                  TransitionEffect.OPACITY.animation({ duration: 90 })
+                ))
+            }, (tick: number) => tick.toString())
+          }
           Text(`正在同步卫星定位 · ${gpsSignalLabel(this.snapshot.signalLevel)}`)
             .fontSize(14)
             .fontColor('#CCFFFFFF')
@@ -716,6 +739,7 @@ export struct GoRunPage {
           direction: GradientDirection.Bottom,
           colors: [[RUN_DARK, 0.0], [RUN_BLUE, 1.0]]
         })
+        .transition(TransitionEffect.OPACITY.animation({ duration: 180 }))
       }
     }
     .width('100%')
@@ -837,7 +861,7 @@ export struct GoRunPage {
             Text(`已保存为固定路线「${this.viewModel.recordedSavedRouteName}」`)
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor(RUN_GREEN)
+              .fontColor($r('app.color.success_color'))
               .width('100%')
           } else if (!summary.canSaveRoute) {
             Text('有效轨迹点不足 2 个，无法保存为固定路线')
@@ -884,7 +908,7 @@ export struct GoRunPage {
             Text('本次跑步记录已上传成功')
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor(RUN_GREEN)
+              .fontColor($r('app.color.success_color'))
               .width('100%')
           } else if (!this.viewModel.loginState) {
             Button('登录 jAccount 并上传')
@@ -892,7 +916,7 @@ export struct GoRunPage {
               .height(46)
               .borderRadius(14)
               .backgroundColor($r('app.color.brand_primary'))
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.text_on_brand'))
               .enabled(summary.canUpload)
               .onClick(() => {
                 this.navStack.pushPathByName('Login', null);
@@ -903,7 +927,7 @@ export struct GoRunPage {
               .height(46)
               .borderRadius(14)
               .backgroundColor($r('app.color.brand_primary'))
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.text_on_brand'))
               .enabled(summary.canUpload && !this.viewModel.recordedUploading)
               .onClick(() => {
                 if (summary.isRuleCompliant) {
@@ -948,6 +972,7 @@ export struct GoRunPage {
           })
       }
       .width('100%')
+      .constraintSize({ maxWidth: 720 })
       .padding(16)
     }
     .width('100%')
@@ -965,6 +990,7 @@ export struct GoRunPage {
         this.ActiveRunView()
       }
     }
+    .expandSafeArea([], [])
     .hideTitleBar(true)
     .onBackPressed(() => this.handleBackPress())
   }

@@ -7,7 +7,7 @@
 | Android | ✅ Yes | Unit + instrumented tests, below |
 | Desktop | ✅ Yes | Rust unit tests, local HTTP mocks, backend/real-WebView smoke tests, Playwright interaction and screenshot checks |
 | iOS | ❌ None | No test target |
-| HarmonyOS | ❌ None | Manual acceptance only (see below) |
+| HarmonyOS | [Motion model host check](./generation.md) | See below for ArkTS compilation and device checks |
 | CI | ✅ Desktop + Android + PR Policy | `pr-policy.yml`, `desktop-check.yml`, and `ci-android.yml` cover `dev` and `main`; PRs and pushes on `dev` are path-filtered (desktop splits into frontend / Rust / scripts; untouched platforms skip), while `dev -> main` PRs run full checks; installers build only in `release.yml` |
 
 **Additional tests are welcome** — see [CONTRIBUTING.md](../../CONTRIBUTING.md).
@@ -161,15 +161,22 @@ After changing HarmonyOS code, build once with hvigor (see [build.md](./build.md
 
 **Startup and gate**
 
+- [ ] Sync the project in DevEco Studio with the API 26 SDK. Verify that sync succeeds without setting `compileSdkVersion` manually.
 - [ ] `assembleHap` succeeds; the installed app starts with no jscrash (in particular, `class constructor cannot called without 'new'` means a custom component was written inside an arrow function — see [harmonyos.md](./harmonyos.md#8-known-arkts-toolchain-traps))
 - [ ] First launch shows the full-screen "使用承诺书" card; "我承诺，进入软件" is disabled until the checkbox is ticked
 - [ ] "退出" ends the app immediately; after accepting, a restart does not show the gate again
 
+**Title bar, materials and safe areas**
+
+- [ ] The buttons to the right of 开润 are Go Run, semester calendar, account and About, in that order. Open each page and return. Check that the status bar and cutout leave the title and back button clear.
+- [ ] Cold-start on an API 26 device with immersive material support and on a device without it. Check `RunnerSurface` against the [material log guide](./harmonyos.md#8-known-arkts-toolchain-traps) and verify that the buttons respond in both modes.
+- [ ] Switch between light and dark modes and resume the app from the background. Check system bar icons, home buttons and the route editor toolbar for legibility and look for doubled margins.
+- [ ] Scroll to the end. The entire disclaimer should scroll above the floating action bar. Select a route and tap the bottom **预览路线** button to return to the route card. The gesture indicator should leave both buttons clear.
+
 **Login**
 
-- [ ] The main screen has no bottom tab bar; the title "开润" sits on the same row as the account/about icon buttons
-- [ ] Tapping the top-right account icon (labelled "登录" when signed out) opens the login page; the Web page loads with a progress bar
-- [ ] After login it returns automatically and the status card reads "已登录，点击可退出"; the account icon label becomes "账号"
+- [ ] While signed out, tap the person icon. The login page loads with a progress bar.
+- [ ] After sign-in the app returns home and the icon’s accessibility label changes from "登录" to "账号".
 - [ ] While signed in, tapping the account icon opens the "退出账号" confirmation; confirming returns to the logged-out state
 - [ ] Tapping the top-right "关于" icon opens the standalone About page
 

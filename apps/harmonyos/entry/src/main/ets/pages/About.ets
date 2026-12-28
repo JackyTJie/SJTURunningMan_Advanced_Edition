@@ -155,7 +155,6 @@ export struct AboutPage {
           .padding(16)
           .borderRadius(16)
           .backgroundColor($r('app.color.card_surface'))
-          .border({ width: 1, color: $r('app.color.outline_variant') })
           .alignItems(HorizontalAlign.Start)
 
           // ===== 卡片 2：更新与社区 =====
@@ -179,8 +178,8 @@ export struct AboutPage {
                     .fontColor($r('app.color.brand_primary'))
                 }
               }
-              .height(34)
-              .borderRadius(17)
+              .height(42)
+              .borderRadius(21)
               .backgroundColor(Color.Transparent)
               .border({ width: 1, color: $r('app.color.brand_primary') })
               .padding({ left: 14, right: 14 })
@@ -217,7 +216,6 @@ export struct AboutPage {
           .padding(16)
           .borderRadius(16)
           .backgroundColor($r('app.color.card_surface'))
-          .border({ width: 1, color: $r('app.color.outline_variant') })
           .alignItems(HorizontalAlign.Start)
 
           // ===== 卡片 3：使用须知与隐私 =====
@@ -241,11 +239,11 @@ export struct AboutPage {
           .padding(16)
           .borderRadius(16)
           .backgroundColor($r('app.color.card_surface'))
-          .border({ width: 1, color: $r('app.color.outline_variant') })
           .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
         // NavDestination 自带标题栏在布局中占位（不是悬浮层），内容只需常规内边距。
+        .constraintSize({ maxWidth: 720 })
         .padding({ left: 16, right: 16, top: 16, bottom: 32 })
       }
       .scrollable(ScrollDirection.Vertical)
@@ -254,6 +252,7 @@ export struct AboutPage {
       .height('100%')
       .align(Alignment.Top)
     }
+    .expandSafeArea([], [])
     .title('关于')
     .backgroundColor($r('app.color.page_background'))
   }

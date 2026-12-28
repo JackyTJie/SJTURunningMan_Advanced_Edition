@@ -13,10 +13,7 @@ import { promptAction } from '@kit.ArkUI';
 /**
  * 一级页顶部标题栏高度（vp）。
  *
- * 由 Index.ets 自绘（标题与右上角“账号/关于”图标按钮同一行），作为 Navigation 内容区的
- * 第一个子节点参与正常布局流，与二级页 NavDestination 自带标题栏的高度保持一致，
- * 进出二级页时顶部栏的跳动最小。
- * 注意：它是布局中的实体高度，滚动内容不需要再为它预留 top padding（HDS 时代才需要）。
+ * Index 将自定义标题放入原生 Navigation 标题栏，滚动区无需额外预留高度。
  */
 export const APP_HEADER_HEIGHT: number = 56;
 
@@ -109,7 +106,7 @@ export struct SettingCard {
    * 纯静态信息行的右侧文本（如「2026-10-13」）。
    * 传值时不接收 control builder，把该值右对齐渲染在控件列。
    */
-  valueText: string = '';
+  @Prop valueText: string = '';
   /**
    * 标签右侧的说明文本，以「圈 i」图标呈现，点按弹出对话框展示全文。
    * 用途：把占版面的长说明（如随机波动规则）折叠起来，需要时再点开看。
@@ -214,7 +211,9 @@ export struct SettingCard {
         if (this.infoText.length > 0) {
           // 说明折叠成「圈 i」：点按弹出全文，避免长说明把卡片撑高
           SymbolGlyph($r('sys.symbol.info_circle'))
-            .fontSize(16)
+            .fontSize(18)
+            .accessibilityText(this.label + '说明')
+            .responseRegion({ x: -8, y: -12, width: 36, height: 44 })
             .fontColor([$r('app.color.text_secondary')])
             .margin({ left: 6 })
             .onClick(() => {

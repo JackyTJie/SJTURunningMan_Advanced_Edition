@@ -2,7 +2,7 @@
 
 Version **`4.5.1`**, bundle name `com.sjtu.runner` (`apps/harmonyos/AppScope/app.json5`). Project path: `apps/harmonyos/`.
 
-> **Anything not stated here matches the Android build** — parameter ranges, upload flow and logging are aligned. Only the install procedure and login entry point differ.
+> The app targets **API 26** and declares **HarmonyOS 6.0 (API 20)** as its minimum. The home screen buttons use background blur on devices without immersive material support.
 
 The HarmonyOS build was contributed by [@AetherWish](https://github.com/AetherWish); the project was migrated from the Android native project (see `apps/harmonyos/oh-package.json5`).
 
@@ -34,14 +34,14 @@ The HarmonyOS build was contributed by [@AetherWish](https://github.com/AetherWi
 ## 2. Login
 
 1. On first launch a **commitment notice** appears; tick the box and tap "我承诺，进入软件". Tapping "退出" terminates the app. Acceptance is stored in `app_prefs/commitment_accepted` and the notice is not shown again.
-2. Tap the **account icon in the top-right corner of the title bar** to reach the login page (it reads "登录" when signed out and "账号" when signed in; tapping it while signed in asks whether to sign out).
-3. The page returns automatically when loading finishes; the status card then reads "已登录". If the cookie expires the app re-opens the login page.
+2. Tap the person icon at the top right to open JAccount. After sign-in, the app returns to the home screen.
+3. Tap the icon again to open the sign-out confirmation. Its accessibility label changes from "登录" to "账号" when you sign in.
 
 > ⚠️ HarmonyOS **cannot** launch the one-tap "交我办" login — web login only. If "交我办" is installed the login page tries to launch it; otherwise it tells you and stays on the web page.
 
 ## 3. Parameters
 
-The main screen has **no bottom tab bar**: the title ("开润") sits on the same row as the **semester calendar**, **account** and **about** icon buttons in the top-right corner (self-drawn title bar, see section 8). The "开润" page shows the status card, the semester progress card, the route card, the task settings cards and the run log, from top to bottom.
+On the home screen (开润), the top-right buttons are **Go Run, semester calendar, account and About**, from left to right. Scroll down for status, semester progress, routes, task settings and the run log. The floating action bar stays at the bottom. After selecting a route, tap **预览路线** to scroll back to the route card. While a task runs, preview is disabled and **开始任务** changes to **停止任务**.
 
 | Parameter | Range | Default | Notes |
 | --- | --- | --- | --- |
@@ -108,27 +108,27 @@ Offline route generation still reads no location or phone state and interpolates
 | Route asset | `route_design.html` (AMap / OSM) | Same asset, stored separately (the bridge object is still named `AndroidInterface`) |
 | About / updates | Dialog | Dedicated "About" page |
 | Route preview colours | Material theme colours | Fixed blue/orange palette matching the map (`RoutePreviewCanvas.ets`) |
-| Automated tests | JVM unit tests | None yet |
+| Automated tests | JVM unit tests | [Motion model host check](./generation.md), with manual UI checks on a device |
 
 Building and packaging: [build.md](./build.md). Coordinate systems: [routes.md](./routes.md).
 
 ## 8. Known ArkTS toolchain traps
 
-These compile fine and only fail at runtime on a device, so keep them in mind when changing the UI.
+**Home screen materials and compatibility**
 
-**The UI uses plain ArkUI only and does not depend on the UI Design Kit (HDS).** The earlier implementation
-rendered an "immersive material" title bar through `HdsNavigation` / `HdsNavDestination` / `hdsMaterial` from
-`@kit.UIDesignKit` and `uiMaterial.ImmersiveMaterial` from `@kit.ArkUI`. Those APIs **only exist in SDKs newer
-than HarmonyOS 6.0.1 (API 21)**: building against the API 21 SDK fails outright with
-`'uiMaterial' is not exported from Kit '@kit.ArkUI'`, `'hdsMaterial' is not exported from Kit '@kit.UIDesignKit'`
-and `Cannot find name 'HdsNavigationAttribute'`. The app now uses native `Navigation` + `NavDestination`
-(`pages/Index.ets` draws its own title bar, `APP_HEADER_HEIGHT` lives in `view/CommonComponents.ets`), and the
-log panel gets a similar frosted look from `backgroundBlurStyle(BlurStyle.Thin)` over a translucent background.
+`entry/src/main/module.json5` enables ArkUI materials through `ohos.arkui.UIMaterial.state`. In `pages/Index.ets`, the action buttons sit inside the `Navigation` title bar. `view/Surface.ets` requests immersive material only for this group. Regular overlays use background blur.
 
-To bring the immersive material back, upgrade DevEco Studio / the SDK to a version that ships the UI Design Kit,
-write `compileSdkVersion` / `targetSdkVersion` in `build-profile.json5` as `'x.y.z(API level)'` (for example
-`'6.0.1(21)'`) and bump them to the new version, and add the `ohos.arkui.UIMaterial.state` metadata back to
-`module.json5`.
+Cold-start the app, open the home screen and filter HiLog by `RunnerSurface`. The app logs the material selection once per process.
+
+| `material` value | Meaning |
+| --- | --- |
+| `immersive` | The device runs API 26 or later and passed the capability check. The app requested `ImmersiveMaterial`. |
+| `blur fallback` | The device runs an earlier API or lacks support. The app uses `BlurStyle.COMPONENT_THICK`. |
+| `material service unavailable` | Checking or applying the material raised an exception. The app falls back to background blur. |
+
+**Safe areas**
+
+`entryability/EntryAbility.ets` listens for `avoidAreaChange` and takes the larger of the system bar and display cutout insets on each edge. The bottom edge also accounts for the gesture indicator. The root container in `Index.ets` applies these insets once for both navigation and the commitment dialog. Avoid adding system bar padding again on individual pages. See the [HarmonyOS manual checklist](./testing.md#harmonyos-manual-checklist).
 
 **Never put a custom component directly inside an arrow function passed to an external component.** The ArkTS
 compiler only rewrites `Foo({...})` into `new Foo(this, {...})` when the call sits in a declarative-UI context.

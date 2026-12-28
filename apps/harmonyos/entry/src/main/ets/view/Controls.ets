@@ -289,7 +289,7 @@ export struct PaceRangeSlider {
           })
 
         Stack() {
-          Circle({ width: 6, height: 6 }).fill('#FFFFFF')
+          Row().width(6).height(6).borderRadius(3).backgroundColor('#FFFFFF')
         }
         .width(20)
         .height(20)
@@ -299,7 +299,7 @@ export struct PaceRangeSlider {
         .position({ x: paceSpeedRatio(this.paceMaxSec) * this.trackWidth - 10, y: 4 })
 
         Stack() {
-          Circle({ width: 6, height: 6 }).fill('#FFFFFF')
+          Row().width(6).height(6).borderRadius(3).backgroundColor('#FFFFFF')
         }
         .width(20)
         .height(20)
@@ -354,7 +354,7 @@ export struct SectionDivider {
   build() {
     Divider()
       .color($r('app.color.outline_variant'))
-      .margin({ top: 12, bottom: 12 })
+      .margin({ top: 2, bottom: 2 })
   }
 }
 

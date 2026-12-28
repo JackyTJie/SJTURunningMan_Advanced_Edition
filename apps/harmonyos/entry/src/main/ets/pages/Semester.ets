@@ -33,6 +33,7 @@ export struct SemesterPage {
 
           Row({ space: 8 }) {
             Checkbox()
+              .accessibilityText('跳过已有记录的日期')
               .select(this.skipExisting)
               .selectedColor($r('app.color.brand_primary'))
               .enabled(!this.viewModel.running)
@@ -56,10 +57,10 @@ export struct SemesterPage {
           .padding({ left: 10, right: 14, top: 10, bottom: 10 })
           .borderRadius(16)
           .backgroundColor($r('app.color.card_surface'))
-          .border({ width: 1, color: $r('app.color.outline_variant') })
           .alignItems(VerticalAlign.Center)
         }
         .width('100%')
+        .constraintSize({ maxWidth: 720 })
         .padding({ left: 16, right: 16, top: 16, bottom: 32 })
       }
       .scrollable(ScrollDirection.Vertical)
@@ -68,6 +69,7 @@ export struct SemesterPage {
       .height('100%')
       .align(Alignment.Top)
     }
+    .expandSafeArea([], [])
     .title('学期日历')
     .backgroundColor($r('app.color.page_background'))
   }

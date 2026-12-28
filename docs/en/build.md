@@ -203,15 +203,19 @@ xcodebuild -project apps/ios/SJTURunningMan.xcodeproj -list
 
 ## HarmonyOS
 
-Open `apps/harmonyos/` in **DevEco Studio**, pick a signing profile and build the HAP. From the command line:
+Open `apps/harmonyos/` in DevEco Studio with the **API 26 SDK** installed. Sync the project before building the HAP. Configure local debug signing before installing on a device. The project ignores `.sign/`, but check `build-profile.json5` for local certificate paths and signing credentials before committing.
 
-> **How to spell the SDK version**: `compileSdkVersion` / `targetSdkVersion` / `compatibleSdkVersion` in
-> `build-profile.json5` must be written as `'platform-version(API level)'`, for example `'6.0.1(21)'`.
-> A bare version (`"6.0.1"`) or a made-up one (`"26.0.0"`) gives hvigor no API level to parse, and it aborts
-> with `00306042 Specification Limit Violation … must be string`. This project builds against API 21
-> (HarmonyOS 6.0.1, the SDK bundled with DevEco Studio 6.0.1) and uses plain ArkUI only: `@kit.UIDesignKit`
-> (HDS) and `uiMaterial` exist only in newer SDKs — see
-> [harmonyos.md](./harmonyos.md#8-known-arkts-toolchain-traps).
+The SDK settings in `build-profile.json5` serve different purposes.
+
+| Setting | Current value | Purpose |
+| --- | --- | --- |
+| `targetSdkVersion` | `"26.0.0"` | Targets API 26 using a three-part version |
+| `compatibleSdkVersion` | `"6.0.0(20)"` | Sets the minimum to HarmonyOS 6.0 (API 20) |
+| `compileSdkVersion` | Omitted | Lets DevEco Studio select the compile SDK |
+
+If sync fails or the compiler cannot find `uiMaterial` in `@kit.ArkUI`, check that the IDE and command line use the same API 26 SDK. Check for an old `compileSdkVersion` override in your local configuration. The [material fallback](./harmonyos.md#8-known-arkts-toolchain-traps) runs on the device and cannot supply missing APIs at compile time.
+
+To build the HAP from the command line, start at the repository root.
 
 **Windows**
 

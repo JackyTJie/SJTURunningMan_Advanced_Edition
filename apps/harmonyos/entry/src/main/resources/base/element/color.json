@@ -2,23 +2,23 @@
   "color": [
     {
       "name": "start_window_background",
-      "value": "#FFFBFE"
+      "value": "#F2F5FA"
     },
     {
       "name": "page_background",
-      "value": "#FFFBFE"
+      "value": "#F2F5FA"
     },
     {
       "name": "brand_primary",
-      "value": "#6650A4"
+      "value": "#105FC3"
     },
     {
       "name": "brand_primary_container",
-      "value": "#EADDFF"
+      "value": "#DFECFF"
     },
     {
       "name": "brand_on_primary_container",
-      "value": "#21005D"
+      "value": "#0C407F"
     },
     {
       "name": "card_surface",
@@ -26,19 +26,19 @@
     },
     {
       "name": "text_primary",
-      "value": "#1C1B1F"
+      "value": "#12233B"
     },
     {
       "name": "text_secondary",
-      "value": "#49454F"
+      "value": "#51627A"
     },
     {
       "name": "outline",
-      "value": "#79747E"
+      "value": "#687A92"
     },
     {
       "name": "outline_variant",
-      "value": "#CAC4D0"
+      "value": "#DCE4EE"
     },
     {
       "name": "error_color",
@@ -46,27 +46,27 @@
     },
     {
       "name": "error_container",
-      "value": "#F9DEDC"
+      "value": "#FCE6E5"
     },
     {
       "name": "on_error_container",
-      "value": "#410E0B"
+      "value": "#671611"
     },
     {
       "name": "log_panel_background",
-      "value": "#4DE7E0EC"
+      "value": "#F0F4FA"
     },
     {
       "name": "success_color",
-      "value": "#10B981"
+      "value": "#08775B"
     },
     {
       "name": "warning_color",
-      "value": "#F59E0B"
+      "value": "#985100"
     },
     {
       "name": "warning_container",
-      "value": "#FFF4E0"
+      "value": "#FFF3DF"
     },
     {
       "name": "text_on_brand",
@@ -74,23 +74,31 @@
     },
     {
       "name": "run_valid",
-      "value": "#A9DCB5"
+      "value": "#A7E6CA"
     },
     {
       "name": "run_invalid",
-      "value": "#DCECD9"
+      "value": "#E4ECF6"
     },
     {
       "name": "calendar_empty",
-      "value": "#EEF2EF"
+      "value": "#EDF2F8"
     },
     {
       "name": "calendar_ink",
-      "value": "#1C3327"
+      "value": "#143D34"
     },
     {
       "name": "success_container",
-      "value": "#E7F6EF"
+      "value": "#E1F6ED"
+    },
+    {
+      "name": "glass_edge",
+      "value": "#DCFFFFFF"
+    },
+    {
+      "name": "page_fade",
+      "value": "#00F2F5FA"
     }
   ]
 }

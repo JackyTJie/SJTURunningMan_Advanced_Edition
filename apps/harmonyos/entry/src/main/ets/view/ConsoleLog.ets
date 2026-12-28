@@ -52,7 +52,6 @@ export struct ConsoleLog {
         Text(this.placeholder)
           .fontSize(12)
           .fontColor($r('app.color.text_secondary'))
-          .opacity(0.55)
           .padding(14)
       } else {
         List({ space: 4, scroller: this.scroller }) {
@@ -64,7 +63,6 @@ export struct ConsoleLog {
                   .lineHeight(18)
                   .fontFamily('monospace')
                   .fontColor($r('app.color.text_secondary'))
-                  .opacity(0.45)
                 Text(entry.message)
                   .fontSize(12)
                   .lineHeight(18)

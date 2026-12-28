@@ -1,3 +1,4 @@
+import { FloatingSurface, reveal } from './Surface';
 import { promptAction } from '@kit.ArkUI';
 import { MainViewModel, RunConfig } from '../viewmodel/MainViewModel';
 import { RouteConflict, RouteDecision, RoutePreview, TrackSample } from '../viewmodel/TaskModels';
@@ -40,6 +41,11 @@ export struct RunScreen {
   navStack: NavPathStack = new NavPathStack();
 
   // ===== 任务设置状态（等价 Android MainScreen 的 remember 变量） =====
+  private scroller: Scroller = new Scroller();
+  private routeTop: number = 0;
+  @State previewing: boolean = false;
+  @State previewError: string = '';
+  private dockSurface: FloatingSurface = new FloatingSurface();
   @State days: number = 1;
   @State distanceKm: number = AppConfig.DEFAULT_DISTANCE_KM;
   @State timeHour: number = AppConfig.DEFAULT_RUN_HOUR;
@@ -172,7 +178,7 @@ export struct RunScreen {
   private stats(): StatItem[] {
     const result: StatItem[] = [];
     result.push(new StatItem('次数', `${this.days}`));
-    result.push(new StatItem('距离', `${this.distanceKm.toFixed(1)} km`));
+    result.push(new StatItem('每次距离', `${this.distanceKm.toFixed(1)} km`));
     result.push(new StatItem('配速',
       `${formatPaceSec(this.viewModel.paceMinSec)}–${formatPaceSec(this.viewModel.paceMaxSec)}`));
     return result;
@@ -225,7 +231,7 @@ export struct RunScreen {
   /** 路线长度超过目标距离时弹出三选一（等价 Android RouteConflictDialog） */
   @Builder
   RouteConflictDialog() {
-    Column() {
+    Scroll() {
       Column({ space: 12 }) {
         Text('路线距离提醒')
           .fontSize(20)
@@ -253,11 +259,11 @@ export struct RunScreen {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
 
-        Row({ space: 10 }) {
+        Column({ space: 8 }) {
           Button('削减路线')
             .fontSize(14)
             .height(44)
-            .layoutWeight(1)
+            .width('100%')
             .borderRadius(22)
             .backgroundColor($r('app.color.brand_primary'))
             .fontColor($r('app.color.text_on_brand'))
@@ -267,7 +273,7 @@ export struct RunScreen {
           Button('取消任务')
             .fontSize(14)
             .height(44)
-            .layoutWeight(1)
+            .width('100%')
             .borderRadius(22)
             .backgroundColor(Color.Transparent)
             .fontColor($r('app.color.text_secondary'))
@@ -277,7 +283,7 @@ export struct RunScreen {
           Button('完整路线')
             .fontSize(14)
             .height(44)
-            .layoutWeight(1)
+            .width('100%')
             .borderRadius(22)
             .backgroundColor(Color.Transparent)
             .fontColor($r('app.color.brand_primary'))
@@ -289,6 +295,7 @@ export struct RunScreen {
         .width('100%')
       }
       .width('90%')
+      .constraintSize({ maxWidth: 440 })
       .padding(20)
       .borderRadius(24)
       .backgroundColor($r('app.color.card_surface'))
@@ -296,8 +303,8 @@ export struct RunScreen {
     .width('100%')
     .height('100%')
     .backgroundColor('#99000000')
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
+    .transition(reveal())
+    .align(Alignment.Center)
   }
 
   // ==================== 子构件 ====================
@@ -334,7 +341,7 @@ export struct RunScreen {
 
   @Builder
   DaysSelector() {
-    Row({ space: 8 }) {
+    Column({ space: 8 }) {
       // 常用次数用系统下拉框（Select）选择；「自定义…」切到数字输入框。
       // 选自定义后下拉框自身要显示「自定义」，否则框里仍是旧数字、与右侧输入框对不上。
       MenuDropdown({
@@ -355,35 +362,38 @@ export struct RunScreen {
       .width(SETTING_DROPDOWN_WIDTH)
 
       if (this.showCustomDays) {
-        NumberField({
-          value: this.days,
-          label: '次数 1-30',
-          maxLength: 2,
-          fieldWidth: 96,
-          isEnabled: !this.viewModel.running,
-          onValueChange: (value: number): void => {
-            this.customDaysText = `${value}`;
-          }
-        })
-      }
-
-      // 只在自定义输入态显示「确定」；否则会与下拉框并排多出一个空按钮。
-      if (this.showCustomDays) {
-        Button('确定')
-          .fontSize(13)
-          .height(34)
-          .borderRadius(17)
-          .backgroundColor($r('app.color.brand_primary'))
-          .enabled(!this.viewModel.running)
-          .onClick(() => {
-            const n = Number.parseInt(this.customDaysText, 10);
-            this.days = Number.isNaN(n) ? 1 : Math.max(1, Math.min(AppConfig.MAX_RUN_TIMES, n));
-            this.showCustomDays = false;
-            this.viewModel.updateConfig(this.buildConfig());
+        Row({ space: 6 }) {
+          NumberField({
+            value: this.days,
+            label: '次数 1-30',
+            maxLength: 2,
+            fieldWidth: 76,
+            isEnabled: !this.viewModel.running,
+            onValueChange: (value: number): void => {
+              this.customDaysText = `${value}`;
+            }
           })
+          Button('确定')
+            .width(62)
+            .padding(0)
+            .fontColor($r('app.color.text_on_brand'))
+            .fontSize(14)
+            .height(36)
+            .borderRadius(18)
+            .backgroundColor($r('app.color.brand_primary'))
+            .enabled(!this.viewModel.running)
+            .onClick(() => {
+              const n = Number.parseInt(this.customDaysText, 10);
+              this.days = Number.isNaN(n) ? 1 : Math.max(1, Math.min(AppConfig.MAX_RUN_TIMES, n));
+              this.showCustomDays = false;
+              this.viewModel.updateConfig(this.buildConfig());
+            })
+        }
+        .alignItems(VerticalAlign.Bottom)
+        .transition(reveal())
       }
     }
-    .alignItems(VerticalAlign.Bottom)
+    .alignItems(HorizontalAlign.End)
   }
 
   /** 常用次数下拉项；当前次数不在常用值里时，把它的 subtitle 设为「当前」以便选中项显示为自定义值 */
@@ -414,9 +424,9 @@ export struct RunScreen {
         .fontSize(14)
         .fontColor([$r('app.color.text_secondary')])
     }
-    .padding({ left: 14, right: 12 })
-    .height(38)
-    .borderRadius(19)
+    .padding({ left: 8, right: 8 })
+    .height(44)
+    .borderRadius(22)
     .backgroundColor($r('app.color.card_surface'))
     .border({ width: 1, color: $r('app.color.outline_variant') })
     .opacity(this.viewModel.running ? 0.5 : 1)
@@ -468,6 +478,7 @@ export struct RunScreen {
         const routes = this.viewModel.routes;
         for (let i = 0; i < routes.length; i++) {
           if (routes[i].id === key) {
+            this.previewError = '';
             this.viewModel.selectRoute(routes[i]);
             return;
           }
@@ -496,14 +507,14 @@ export struct RunScreen {
         SymbolGlyph($r('sys.symbol.exclamationmark_triangle_fill'))
           .fontSize(18)
           .fontColor([$r('app.color.error_color')])
-        Text('Cookie 已过期')
+        Text('登录已过期')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
       }
       .alignItems(VerticalAlign.Center)
 
-      Text('登录状态失效，请重新登录后继续上传。')
+      Text('请重新登录后继续上传。')
         .fontSize(14)
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
@@ -524,7 +535,27 @@ export struct RunScreen {
     .padding(16)
     .borderRadius(16)
     .backgroundColor($r('app.color.error_container'))
+    .transition(reveal())
     .alignItems(HorizontalAlign.Start)
+  }
+
+  private async showPreview(): Promise<void> {
+    if (this.previewing || this.viewModel.running) {
+      return;
+    }
+    this.previewError = '';
+    this.previewing = true;
+    const previous = this.viewModel.preview;
+    try {
+      await this.viewModel.previewRoute();
+      if (this.viewModel.preview === previous) {
+        this.previewError = '未生成新预览，请查看运行日志';
+      }
+    } catch {
+      this.previewError = '无法加载路线，请稍后重试';
+    } finally {
+      this.previewing = false;
+    }
   }
 
   @Builder
@@ -536,9 +567,11 @@ export struct RunScreen {
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.plus'))
-          .fontSize(18)
-          .fontColor([$r('app.color.brand_primary')])
+        Button('新建路线')
+          .fontSize(14)
+          .height(40)
+          .fontColor($r('app.color.brand_primary'))
+          .backgroundColor($r('app.color.brand_primary_container'))
           .onClick(() => {
             this.navStack.pushPathByName('RouteDesign', null);
           })
@@ -547,6 +580,13 @@ export struct RunScreen {
       .alignItems(VerticalAlign.Center)
 
       this.RouteSelector()
+
+      if (this.previewError.length > 0) {
+        Text(this.previewError)
+          .fontSize(14)
+          .fontColor($r('app.color.error_color'))
+          .transition(reveal())
+      }
 
       // 路线预览画布（原始路线 / 离线预览 / 待上传 / 已上传）
       RoutePreviewCanvas({
@@ -610,7 +650,7 @@ export struct RunScreen {
       SectionDivider()
 
       Row({ space: 10 }) {
-        Button('预览路线')
+        Button(this.previewing ? '预览中…' : '预览路线')
           .fontSize(14)
           .height(40)
           .layoutWeight(1)
@@ -618,9 +658,9 @@ export struct RunScreen {
           .backgroundColor(Color.Transparent)
           .fontColor($r('app.color.brand_primary'))
           .border({ width: 1, color: $r('app.color.brand_primary') })
-          .enabled(!this.viewModel.running && this.viewModel.selectedRoute !== undefined)
+          .enabled(!this.previewing && !this.viewModel.running && this.viewModel.selectedRoute !== undefined)
           .onClick(() => {
-            this.viewModel.previewRoute();
+            this.showPreview();
           })
         Button('删除路线')
           .fontSize(14)
@@ -642,8 +682,10 @@ export struct RunScreen {
     .padding(16)
     .borderRadius(20)
     .backgroundColor($r('app.color.card_surface'))
-    .border({ width: 1, color: $r('app.color.outline_variant') })
     .alignItems(HorizontalAlign.Start)
+    .onAreaChange((oldArea: Area, area: Area) => {
+      this.routeTop = Number(area.position.y);
+    })
   }
 
   @Builder
@@ -682,15 +724,12 @@ export struct RunScreen {
       }
       .width('100%')
       .borderRadius(14)
-      // 系统材质降级方案：日志面板本身是半透明底色（log_panel_background），
-      // 叠加原生背景模糊即可得到相近的磨砂效果（API 21 没有 uiMaterial.ImmersiveMaterial）
-      .backgroundBlurStyle(BlurStyle.Thin)
+      .backgroundColor($r('app.color.log_panel_background'))
     }
     .width('100%')
     .padding(16)
     .borderRadius(20)
     .backgroundColor($r('app.color.card_surface'))
-    .border({ width: 1, color: $r('app.color.outline_variant') })
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -716,26 +755,32 @@ export struct RunScreen {
   @Builder
   BottomActionBar() {
     Row({ space: 10 }) {
-      Button('预览')
+      Button(this.previewing ? '预览中…' : '预览路线')
         .fontSize(15)
-        .height(52)
+        .height(50)
         .layoutWeight(9)
-        .borderRadius(16)
-        .backgroundColor($r('app.color.brand_primary_container'))
+        .borderRadius(26)
+        .backgroundColor(Color.Transparent)
         .fontColor($r('app.color.brand_on_primary_container'))
-        .enabled(!this.viewModel.running && this.viewModel.selectedRoute !== undefined)
+        .enabled(!this.previewing && !this.viewModel.running && this.viewModel.selectedRoute !== undefined)
         .onClick(() => {
-          this.viewModel.previewRoute();
+          this.scroller.scrollTo({
+            xOffset: 0,
+            yOffset: Math.max(0, this.routeTop - 12),
+            animation: { duration: 260, curve: Curve.EaseOut }
+          });
+          this.showPreview();
         })
 
       if (this.viewModel.running) {
         Button('停止任务')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
-          .height(52)
+          .height(50)
           .layoutWeight(11)
-          .borderRadius(16)
-          .backgroundColor($r('app.color.error_color'))
+          .transition(reveal())
+          .borderRadius(26)
+          .backgroundColor($r('app.color.error_container'))
           .fontColor($r('app.color.on_error_container'))
           .onClick(() => {
             this.viewModel.stopUpload();
@@ -744,9 +789,10 @@ export struct RunScreen {
         Button('开始任务')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
-          .height(52)
+          .height(50)
           .layoutWeight(11)
-          .borderRadius(16)
+          .transition(reveal())
+          .borderRadius(26)
           .backgroundColor($r('app.color.brand_primary'))
           .fontColor($r('app.color.text_on_brand'))
           .enabled(this.viewModel.selectedRoute !== undefined)
@@ -755,9 +801,12 @@ export struct RunScreen {
           })
       }
     }
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-    .backgroundColor($r('app.color.page_background'))
+    .width('92%')
+    .constraintSize({ maxWidth: 688 })
+    .padding(8)
+    .borderRadius(34)
+    .attributeModifier(this.dockSurface)
+    .margin({ bottom: 12 })
   }
 
   private startTask(): void {
@@ -806,119 +855,121 @@ export struct RunScreen {
    */
 
   build() {
-    // 外层 Stack 只用于承载路线距离提醒的全屏遮罩（被打开时同时盖住底部操作栏）。
-    Stack() {
-      // 根容器用 Column 而非 Stack：底部操作栏必须是滚动区的“兄弟节点”并占据自身高度，
-      // 这样 Scroll 只能分到剩余空间（layoutWeight(1)）。之前用 Stack 悬浮覆盖时，
-      // Stack 会把 Scroll 撑满，滚动内容长期被操作栏遮住，用户以为“按钮没置底”。
-      Column() {
-        Scroll() {
-          Column({ space: 14 }) {
-            // ===== 状态卡 =====
-            StatusCard({
-              progress: this.viewModel.progress,
-              headline: `${this.days} 次 · ${this.distanceKm.toFixed(1)} km`,
-              stats: this.stats()
+    Stack({ alignContent: Alignment.Bottom }) {
+      Scroll(this.scroller) {
+        Column({ space: 14 }) {
+          // ===== 状态卡 =====
+          StatusCard({
+            progress: this.viewModel.progress,
+            headline: `计划 ${(this.days * this.distanceKm).toFixed(1)} km`,
+            stats: this.stats()
+          })
+
+          // ===== 本学期进度（只读，登录状态下自动同步） =====
+          SemesterProgressCard({
+            loggedIn: this.viewModel.loginState,
+            kmText: this.viewModel.semesterKmText,
+            percentText: this.viewModel.semesterPercentText
+          })
+            .accessibilityText('查看学期日历')
+            .onClick(() => {
+              this.navStack.pushPathByName('Semester', null);
             })
 
-            // ===== 本学期进度（只读，登录状态下自动同步） =====
-            SemesterProgressCard({
-              loggedIn: this.viewModel.loginState,
-              kmText: this.viewModel.semesterKmText,
-              percentText: this.viewModel.semesterPercentText
-            })
+          // ===== 重新登录提示 =====
+          if (this.viewModel.reloginRequired) {
+            this.ReloginBanner()
+          }
 
-            // ===== 重新登录提示 =====
-            if (this.viewModel.reloginRequired) {
-              this.ReloginBanner()
+          // ===== 跑步路线 =====
+          this.RouteSection()
+
+          // ===== 任务设置 =====
+          Column({ space: 8 }) {
+            Text('任务设置')
+              .alignSelf(ItemAlign.Start)
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+              .margin({ left: 4, bottom: 4 })
+            // 任务设置四行统一用自绘 SettingCard：图标列/标签列宽度固定，
+            // 各行图标与标签左边缘严格对齐；控件列由 ArkUI 正常测量（详见 CommonComponents.ets）。
+            // 非 fullWidth 行的控件右对齐贴卡片右内边距。
+            SettingCard({ label: '跑步次数', symbol: $r('sys.symbol.repeat') }) {
+              this.DaysSelector()
             }
-
-            // ===== 跑步路线 =====
-            this.RouteSection()
-
-            // ===== 任务设置 =====
-            Column({ space: 8 }) {
-              Text('任务设置')
-                .fontSize(16)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.text_primary'))
-                .margin({ left: 4, bottom: 4 })
-              // 任务设置四行统一用自绘 SettingCard：图标列/标签列宽度固定，
-              // 各行图标与标签左边缘严格对齐；控件列由 ArkUI 正常测量（详见 CommonComponents.ets）。
-              // 非 fullWidth 行的控件右对齐贴卡片右内边距。
-              SettingCard({ label: '跑步次数', symbol: $r('sys.symbol.repeat') }) {
-                this.DaysSelector()
-              }
-              SettingCard({
-                label: '开始时间',
-                symbol: $r('sys.symbol.clock'),
-                // 随机波动规则原本是一行常驻小字，占版面且每行都要重复读；
-                // 折叠成标签旁的「圈 i」，点按弹出全文。
-                infoText: '每条记录的开始时间会在所选时间基础上随机加入 ±10 分钟 / ±30 秒的波动。'
-              }) {
-                this.TimeSelector()
-              }
-              SettingCard({
-                label: '结束日期',
-                symbol: $r('sys.symbol.calendar'),
-                valueText: this.dateText
-              })
-                .onClick((): void => {
-                  if (!this.viewModel.running) {
-                    this.pickDate();
-                  }
-                })
-              SettingCard({
-                label: '目标距离',
-                symbol: $r('sys.symbol.figure_run'),
-                fullWidth: true
-              }) {
-                this.DistanceSliderBuilder()
-              }
-              PaceRangeSlider({
-                paceMinSec: this.viewModel.paceMinSec,
-                paceMaxSec: this.viewModel.paceMaxSec,
-                distanceKm: this.distanceKm,
-                isEnabled: !this.viewModel.running,
-                onPaceRangeChange: (minSec: number, maxSec: number): void => {
-                  this.viewModel.setPaceRange(minSec, maxSec);
-                  this.viewModel.updateConfig(this.buildConfig());
+            SettingCard({
+              label: '开始时间',
+              symbol: $r('sys.symbol.clock'),
+              // 随机波动规则原本是一行常驻小字，占版面且每行都要重复读；
+              // 折叠成标签旁的「圈 i」，点按弹出全文。
+              infoText: '每条记录的开始时间会在所选时间基础上随机加入 ±10 分钟 / ±30 秒的波动。'
+            }) {
+              this.TimeSelector()
+            }
+            SettingCard({
+              label: '结束日期',
+              symbol: $r('sys.symbol.calendar'),
+              valueText: this.dateText
+            })
+              .onClick((): void => {
+                if (!this.viewModel.running) {
+                  this.pickDate();
                 }
               })
+            SettingCard({
+              label: '目标距离',
+              symbol: $r('sys.symbol.figure_run'),
+              fullWidth: true
+            }) {
+              this.DistanceSliderBuilder()
             }
-            .width('100%')
-
-            // ===== 运行日志 =====
-            this.LogSection()
-
-            // ===== 免责提示 =====
-            this.DisclaimerNotice()
+            PaceRangeSlider({
+              paceMinSec: this.viewModel.paceMinSec,
+              paceMaxSec: this.viewModel.paceMaxSec,
+              distanceKm: this.distanceKm,
+              isEnabled: !this.viewModel.running,
+              onPaceRangeChange: (minSec: number, maxSec: number): void => {
+                this.viewModel.setPaceRange(minSec, maxSec);
+                this.viewModel.updateConfig(this.buildConfig());
+              }
+            })
           }
           .width('100%')
-          // 三边内边距：标题栏由 Index 自绘、在布局流中占位（不再是覆盖内容的悬浮层），
-          // 这里只需常规间距。bottom 同理：底部操作栏是兄弟节点、已占走自身高度。
-          .padding({
-            left: 16,
-            right: 16,
-            top: 16,
-            bottom: 16
-          })
-        }
-        .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Auto)
-        .width('100%')
-        .layoutWeight(1)
 
-        // ===== 底部操作栏 =====
-        // 紧贴窗口底部，只保留 8vp 与系统手势条的间距（Navigation 已把内容限制在安全区内）。
-        Column() {
-          this.BottomActionBar()
+          // ===== 运行日志 =====
+          this.LogSection()
+
+          // ===== 免责提示 =====
+          this.DisclaimerNotice()
         }
         .width('100%')
-        .padding({ bottom: 8 })
+        // 预留悬浮操作栏和手势间距，末项可以完整滚到操作栏上方。
+        .padding({
+          left: 16,
+          right: 16,
+          top: 16,
+          bottom: 100
+        })
+        .constraintSize({ maxWidth: 720 })
       }
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Auto)
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
+      .edgeEffect(EdgeEffect.Spring)
+
+      // 让滚动文字在手势区前淡出，渐变层不接收触摸事件。
+      Row()
+        .width('100%')
+        .height(100)
+        .linearGradient({
+          direction: GradientDirection.Bottom,
+          colors: [[$r('app.color.page_fade'), 0], [$r('app.color.page_background'), 0.9]]
+        })
+        .hitTestBehavior(HitTestMode.None)
+      this.BottomActionBar()
 
       // ===== 路线距离提醒（三选一，全屏遮罩，覆盖底部操作栏） =====
       if (this.conflictDialogVisible) {
