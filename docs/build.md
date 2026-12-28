@@ -204,14 +204,19 @@ xcodebuild -project apps/ios/SJTURunningMan.xcodeproj -list
 
 ## 鸿蒙
 
-用 **DevEco Studio** 打开 `apps/harmonyos/` 工程，选择合适的签名后构建 HAP；也可以直接命令行构建：
+用配有 **API 26 SDK** 的 DevEco Studio 打开 `apps/harmonyos/`，先完成工程同步，再构建 HAP。真机安装前请配置本地调试签名。`.sign/` 已由工程的 `.gitignore` 忽略，提交前仍需检查 `build-profile.json5` 中是否写入了本机证书路径或签名凭据。
 
-> **SDK 版本写法**：`build-profile.json5` 的 `compileSdkVersion` / `targetSdkVersion` / `compatibleSdkVersion`
-> 必须写成 `'平台版本(API级别)'`，例如 `'6.0.1(21)'`。写成裸版本号（`"6.0.1"`）或编造的版本（`"26.0.0"`）时
-> hvigor 解析不出 API 级别，会直接报 `00306042 Specification Limit Violation … must be string` 并中止构建。
-> 工程按 API 21（HarmonyOS 6.0.1，DevEco Studio 6.0.1 自带）构建，界面只用原生 ArkUI：
-> `@kit.UIDesignKit`（HDS）与 `uiMaterial` 只在更新的 SDK 里才有，详见
-> [harmonyos.md](./harmonyos.md#8-开发说明已知的-arkts-工具链陷阱)。
+`build-profile.json5` 中的三个 SDK 设置各有用途：
+
+| 配置项 | 当前配置 | 作用 |
+| --- | --- | --- |
+| `targetSdkVersion` | `"26.0.0"` | 目标为 API 26，使用三段式版本号 |
+| `compatibleSdkVersion` | `"6.0.0(20)"` | 最低兼容 HarmonyOS 6.0（API 20） |
+| `compileSdkVersion` | 省略 | 由 DevEco Studio 选择编译 SDK |
+
+若同步失败或编译器找不到 `@kit.ArkUI` 的 `uiMaterial`，先核对 IDE 和命令行是否使用同一套 API 26 SDK，再检查本地配置是否仍固定了旧版 `compileSdkVersion`。设备上的[材质回退](./harmonyos.md#8-已知的-arkts-工具链陷阱)无法解决编译时缺少 API 的问题。
+
+也可以从仓库根目录运行以下命令构建 HAP。
 
 **Windows**
 

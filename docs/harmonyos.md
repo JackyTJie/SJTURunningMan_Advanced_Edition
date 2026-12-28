@@ -2,7 +2,7 @@
 
 版本 **`4.5.1`**，Bundle Name `com.sjtu.runner`（`apps/harmonyos/AppScope/app.json5`）。工程路径 `apps/harmonyos/`。
 
-> **未特别说明的内容与安卓端一致** —— 参数范围、上传流程、日志行为都对齐安卓版；差异仅在安装方式与登录入口。
+> 最低兼容 **HarmonyOS 6.0（API 20）**，目标版本为 **API 26**。首页按钮组的材质效果取决于设备能力，不支持沉浸式材质时会自动使用背景模糊。
 
 鸿蒙版由 [@AetherWish](https://github.com/AetherWish) 贡献，工程由 Android 原生工程迁移而来（见 `apps/harmonyos/oh-package.json5`）。
 
@@ -34,14 +34,14 @@
 ## 2. 登录
 
 1. 首次进入会先显示**使用承诺书**，勾选后点「我承诺，进入软件」；点「退出」会直接结束应用。同意状态保存在 `app_prefs/commitment_accepted`，之后不再弹出；
-2. 点击首页标题栏**右上角的账号图标**即可跳转到登录页（未登录时图标下方显示「登录」，已登录显示「账号」；已登录时点击会弹出「退出账号」确认）；
-3. 页面加载与登录完成后自动返回，状态卡片显示「已登录」。失效时会自动重新登录。
+2. 点击右上角的人像图标进入 JAccount 登录页。登录成功后自动返回首页。
+3. 已登录时再次点击人像图标会弹出「退出账号」确认框。图标的无障碍标签随登录状态在「登录」和「账号」之间切换。
 
 > ⚠️ 鸿蒙端**无法拉起「交我办」快捷登录**，只能走 JAccount 网页登录。若系统已安装卓易通版「交我办」，登录页会尝试唤起它；未安装时提示后留在网页登录。
 
 ## 3. 参数配置
 
-首页**没有底部页签**：标题（「开润」）与右上角的**学期日历**、**账号**、**关于**三个图标按钮在同一行（自绘标题栏，见第 8 节）。「开润」页面从上到下依次为状态卡片、本学期进度卡、路线卡片、任务设置卡片与运行日志区。
+首页「开润」右上角从左到右依次为**去跑步、学期日历、账号、关于**。向下滚动可查看状态、本学期进度、路线、任务设置和运行日志。底部悬浮操作栏始终可见，选好路线后点「预览路线」会滚回路线卡片。任务运行时预览按钮禁用，「开始任务」变为「停止任务」。
 
 | 参数 | 范围 | 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -108,25 +108,27 @@
 | 路线资源 | `route_design.html`（高德 / OSM） | 同一份资源，另存一份（桥接对象仍名为 `AndroidInterface`） |
 | 关于 / 更新 | 对话框 | 独立「关于」页 |
 | 路线预览配色 | Material 主题色 | 与地图同源的固定蓝橙配色（`RoutePreviewCanvas.ets`） |
-| 自动化测试 | JVM 单元测试 | 暂无 |
+| 自动化测试 | JVM 单元测试 | [运动模型宿主检查](./generation.md)，界面需真机验收 |
 
 自行编译与打包见 [build.md](./build.md)；路线坐标系说明见 [routes.md](./routes.md)。
 
-## 8. 开发说明：已知的 ArkTS 工具链陷阱
+## 8. 已知的 ArkTS 工具链陷阱
 
-以下问题能通过编译，只在真机运行时才暴露，改动界面时需要留意。
+**首页材质与兼容性**
 
-**界面只用原生 ArkUI，不依赖 UI Design Kit（HDS）。** 早期实现用 `@kit.UIDesignKit` 的
-`HdsNavigation` / `HdsNavDestination` / `hdsMaterial` 和 `@kit.ArkUI` 的 `uiMaterial.ImmersiveMaterial`
-渲染「沉浸光感」标题栏与磨砂材质，但这些 API **只在比 HarmonyOS 6.0.1（API 21）更新的 SDK 里才有**：
-在 API 21 SDK 上构建会直接报 `'uiMaterial' is not exported from Kit '@kit.ArkUI'`、
-`'hdsMaterial' is not exported from Kit '@kit.UIDesignKit'`、`Cannot find name 'HdsNavigationAttribute'`。
-现改为原生 `Navigation` + `NavDestination`（`pages/Index.ets` 自绘标题栏，`APP_HEADER_HEIGHT` 定义在
-`view/CommonComponents.ets`），日志面板用 `backgroundBlurStyle(BlurStyle.Thin)` 叠加半透明底色得到相近的磨砂观感。
+`entry/src/main/module.json5` 通过 `ohos.arkui.UIMaterial.state` 启用 ArkUI 材质。`pages/Index.ets` 将首页右侧按钮组放在 `Navigation` 标题栏内。`view/Surface.ets` 只对这个按钮组尝试使用沉浸式材质，普通浮层使用背景模糊。
 
-要恢复沉浸光感，需要升级 DevEco Studio / SDK 到含 UIDesignKit 的版本，并把 `build-profile.json5` 的
-`compileSdkVersion` / `targetSdkVersion` 写成 `'x.y.z(API级别)'`（例如 `'6.0.1(21)'`）后改到新版本号；
-`module.json5` 里的 `ohos.arkui.UIMaterial.state` 元数据也要一并加回。
+冷启动应用并进入首页，在 HiLog 中筛选 `RunnerSurface`。每个进程只记录一次材质选择结果。
+
+| 日志中的 `material` 值 | 含义 |
+| --- | --- |
+| `immersive` | 设备为 API 26 或更高版本，且能力检测通过，已请求 `ImmersiveMaterial` |
+| `blur fallback` | 设备低于 API 26 或不支持沉浸式材质，使用 `BlurStyle.COMPONENT_THICK` |
+| `material service unavailable` | 检测或应用材质时发生异常，继续使用背景模糊 |
+
+**安全区域**
+
+`entryability/EntryAbility.ets` 监听 `avoidAreaChange`，按边取系统栏和屏幕挖孔所需避让距离的最大值，底部还计入手势导航条。`Index.ets` 在根容器统一留出这部分空间，导航页面与承诺书弹窗共用。新增页面时避免重复添加系统栏高度。验收步骤见[鸿蒙手动验收清单](./testing.md#鸿蒙手动验收清单)。
 
 **自定义组件不能直接写在传给外部组件的箭头函数里。** ArkTS 编译器只会把处于声明式 UI 上下文中的
 `Foo({...})` 重写成 `new Foo(this, {...})`。把自定义组件写在对象的箭头函数属性里（例如
